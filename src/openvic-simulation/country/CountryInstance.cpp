@@ -748,6 +748,11 @@ fixed_point_map_t<GoodDefinition const*> CountryInstance::get_construction_goods
 	return fixed_point_map_mul_add(goods, building_type.goods_cost, corruption_cost_multiplier.get_untracked());
 }
 
+fixed_point_map_t<GoodDefinition const*> CountryInstance::get_unit_goods_cost(UnitType const& unit_type) {
+	fixed_point_map_t<GoodDefinition const*> goods;
+	return fixed_point_map_mul_add(goods, unit_type.get_build_cost(), corruption_cost_multiplier.get_untracked());
+}
+
 fixed_point_t CountryInstance::get_market_value(fixed_point_map_t<GoodDefinition const*> const& goods) const {
 	fixed_point_t value = 0;
 	for (auto const& [good, quantity] : goods) {
@@ -778,6 +783,11 @@ void CountryInstance::add_construction_project(ConstructionProject& project) {
 	if (std::find(construction_projects.begin(), construction_projects.end(), &project) == construction_projects.end()) {
 		construction_projects.push_back(&project);
 	}
+}
+
+void CountryInstance::remove_construction_project(ConstructionProject& project) {
+	project.stop();
+	std::erase(construction_projects, &project);
 }
 
 void CountryInstance::change_prestige(fixed_point_t delta) {
