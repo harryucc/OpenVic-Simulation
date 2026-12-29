@@ -18,6 +18,7 @@ InstanceManager::InstanceManager(
 	definition_manager { new_definition_manager },
 	game_action_manager { *this },
 	country_ai_manager { *this, game_action_manager },
+	war_manager { *this, new_definition_manager },
 	game_rules_manager { new_game_rules_manager },
 	good_instance_manager {
 		new_definition_manager.get_economy_manager().get_good_definition_manager(),
@@ -127,6 +128,7 @@ InstanceManager::InstanceManager(
 		new_definition_manager.get_economy_manager().get_building_type_manager(),
 		new_definition_manager.get_modifier_manager().get_modifier_effect_cache()
 	},
+	recruitment_manager { unit_instance_manager },
 	politics_instance_manager {
 		*this,
 		new_definition_manager.get_politics_manager().get_ideology_manager().get_ideologies()
@@ -243,6 +245,8 @@ void InstanceManager::run_tick_work() {
 
 	country_instance_manager.country_manager_tick_after_map();
 	unit_instance_manager.tick(map_instance, today);
+	recruitment_manager.tick(today);
+	war_manager.tick();
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
@@ -407,6 +411,8 @@ bool InstanceManager::load_bookmark(Bookmark const& new_bookmark) {
 		}
 	}
 	OV_ERR_FAIL_COND_V_MSG(!all_has_state, false, "At least one land province has no state");
+
+	war_manager.apply_history();
 
 	update_modifier_sums();
 	map_instance.initialise_for_new_game(*this);

@@ -110,6 +110,8 @@ namespace OpenVic {
 		// The number of land regiments currently in the province, including those being transported by navies
 		size_t PROPERTY(land_regiment_count, 0);
 		Timespan PROPERTY(occupation_duration);
+		// From 0 to 1, when the enemies of the controller take the province
+		fixed_point_t PROPERTY_RW(siege_progress);
 
 	public:
 		OV_UNIT_BRANCHED_GETTER(get_unit_instance_groups, armies, navies);

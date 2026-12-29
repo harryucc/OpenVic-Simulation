@@ -244,5 +244,7 @@ namespace OpenVic {
 		//recruit or conscript
 		bool try_recruit();
 		bool try_recruit_understrength();
+		// When a regiment of this pop is disbanded
+		void release_regiment();
 	};
 }

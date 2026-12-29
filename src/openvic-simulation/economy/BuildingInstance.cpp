@@ -63,6 +63,11 @@ void BuildingInstance::cancel_expansion() {
 	}
 }
 
+void BuildingInstance::cancel_expansion(CountryInstance& payer) {
+	payer.remove_construction_project(construction_project);
+	cancel_expansion();
+}
+
 /* REQUIREMENTS:
  * MAP-71, MAP-74, MAP-77
  */

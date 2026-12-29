@@ -557,17 +557,40 @@ static memory::string make_group_name(CountryInstance& country, unit_branch_t br
 	return name;
 }
 
-UnitInstanceGroup& UnitInstanceManager::create_group_beside(UnitInstanceGroup const& group) {
-	CountryInstance& country = group.country;
-	const memory::string name = make_group_name(country, group.branch);
-	const auto create = [this, &group, &country, &name]<unit_branch_t Branch>() -> UnitInstanceGroup& {
+UnitInstanceGroup& UnitInstanceManager::create_group(
+	CountryInstance& country, unit_branch_t branch, ProvinceInstance& location
+) {
+	const memory::string name = make_group_name(country, branch);
+	const auto create = [this, &country, &name, &location]<unit_branch_t Branch>() -> UnitInstanceGroup& {
 		UnitInstanceGroup& new_group = *get_unit_instance_groups<Branch>().emplace(
-			unique_id_counter++, name, country, group.location.get()
+			unique_id_counter++, name, country, location
 		);
 		unit_instance_group_map.emplace(new_group.unique_id, new_group);
 		return new_group;
 	};
-	return group.branch == LAND ? create.template operator()<LAND>() : create.template operator()<NAVAL>();
+	return branch == LAND ? create.template operator()<LAND>() : create.template operator()<NAVAL>();
+}
+
+UnitInstanceGroup& UnitInstanceManager::create_group_beside(UnitInstanceGroup const& group) {
+	return create_group(group.country, group.branch, group.location);
+}
+
+UnitInstanceGroup& UnitInstanceManager::add_new_unit(
+	CountryInstance& country, UnitType const& unit_type, ProvinceInstance& location, Pop* pop
+) {
+	UnitInstance* unit;
+	if (unit_type.branch == LAND) {
+		unit = &*regiments.insert(RegimentInstance {
+			unique_id_counter++, {}, static_cast<RegimentType const&>(unit_type), pop, false
+		});
+	} else {
+		unit = &*ships.insert(ShipInstance { unique_id_counter++, {}, static_cast<ShipType const&>(unit_type) });
+	}
+	unit_instance_map.emplace(unit->unique_id, *unit);
+
+	UnitInstanceGroup& group = create_group(country, unit_type.branch, location);
+	group.add_unit(*unit);
+	return group;
 }
 
 void UnitInstanceManager::remove_group(UnitInstanceGroup& group) {
@@ -579,6 +602,32 @@ void UnitInstanceManager::remove_group(UnitInstanceGroup& group) {
 		armies.erase(armies.get_iterator(static_cast<ArmyInstance*>(&group)));
 	} else {
 		navies.erase(navies.get_iterator(static_cast<NavyInstance*>(&group)));
+	}
+}
+
+void UnitInstanceManager::disband_all(CountryInstance& country) {
+	const auto disband = [this](UnitInstanceGroup& group) -> void {
+		const memory::vector<std::reference_wrapper<UnitInstance>> units = std::move(group.units);
+		group.units.clear();
+		remove_group(group);
+		for (UnitInstance& unit : units) {
+			unit_instance_map.erase(unit.unique_id);
+			if (unit.unit_type.branch == LAND) {
+				RegimentInstance& regiment = static_cast<RegimentInstance&>(unit);
+				if (regiment.get_pop() != nullptr) {
+					regiment.get_pop()->release_regiment();
+				}
+				regiments.erase(regiments.get_iterator(&regiment));
+			} else {
+				ships.erase(ships.get_iterator(static_cast<ShipInstance*>(&unit)));
+			}
+		}
+	};
+	while (!country.get_armies().empty()) {
+		disband(country.get_armies().back());
+	}
+	while (!country.get_navies().empty()) {
+		disband(country.get_navies().back());
 	}
 }
 

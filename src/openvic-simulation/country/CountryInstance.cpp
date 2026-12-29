@@ -458,6 +458,22 @@ void CountryInstance::set_at_war_with(CountryInstance& country, bool at_war) {
 	}
 }
 
+bool CountryInstance::is_war_ally_of(CountryInstance const& country) const {
+	return war_allies.contains(country);
+}
+
+void CountryInstance::add_war_ally(CountryInstance const& country) {
+	war_allies.emplace(country);
+}
+
+void CountryInstance::clear_wars() {
+	for (CountryInstance const& enemy : war_enemies) {
+		country_relations_manager.set_at_war_with(this, const_cast<CountryInstance*>(&enemy), false);
+	}
+	war_enemies.clear();
+	war_allies.clear();
+}
+
 bool CountryInstance::has_military_access_to(CountryInstance const& country) const {
 	return country_relations_manager.get_has_military_access_to(this, &country);
 }
@@ -551,13 +567,13 @@ void CountryInstance::set_embassy_banned_from(CountryInstance& country, Date unt
 }
 
 bool CountryInstance::can_army_units_enter(CountryInstance const& country) const {
-	// TODO: include war allies, puppets
-	return *this == country || is_at_war_with(country) || has_military_access_to(country);
+	// TODO: include puppets
+	return *this == country || is_at_war_with(country) || is_war_ally_of(country) || has_military_access_to(country);
 }
 
 bool CountryInstance::can_navy_units_enter(CountryInstance const& country) const {
-	// TODO: include war allies, puppets
-	return *this == country || has_military_access_to(country);
+	// TODO: include puppets
+	return *this == country || is_war_ally_of(country) || has_military_access_to(country);
 }
 
 fixed_point_t CountryInstance::get_script_variable(memory::string const& variable_name) const {
@@ -761,6 +777,11 @@ fixed_point_map_t<GoodDefinition const*> CountryInstance::get_construction_goods
 	return fixed_point_map_mul_add(goods, building_type.goods_cost, multiplier);
 }
 
+fixed_point_map_t<GoodDefinition const*> CountryInstance::get_unit_goods_cost(UnitType const& unit_type) {
+	fixed_point_map_t<GoodDefinition const*> goods;
+	return fixed_point_map_mul_add(goods, unit_type.get_build_cost(), corruption_cost_multiplier.get_untracked());
+}
+
 fixed_point_t CountryInstance::get_market_value(fixed_point_map_t<GoodDefinition const*> const& goods) const {
 	fixed_point_t value = 0;
 	for (auto const& [good, quantity] : goods) {
@@ -793,10 +814,6 @@ void CountryInstance::add_construction_project(ConstructionProject& project) {
 	}
 }
 
-void CountryInstance::remove_construction_project(ConstructionProject const& project) {
-	std::erase(construction_projects, &project);
-}
-
 void CountryInstance::add_to_cash_stockpile(const fixed_point_t money) {
 	cash_stockpile += money;
 }
@@ -816,6 +833,19 @@ void CountryInstance::pay_factory_subsidies() {
 			}
 		}
 	}
+}
+
+void CountryInstance::remove_construction_project(ConstructionProject& project) {
+	project.stop();
+	std::erase(construction_projects, &project);
+}
+
+void CountryInstance::change_prestige(fixed_point_t delta) {
+	prestige.set(prestige.get_untracked() + delta);
+}
+
+void CountryInstance::change_infamy(fixed_point_t delta) {
+	infamy.set(std::max(fixed_point_t::_0, infamy.get_untracked() + delta));
 }
 
 void CountryInstance::change_war_exhaustion(fixed_point_t delta) {

@@ -9,8 +9,11 @@
 #include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/DefinitionManager.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
+#include "openvic-simulation/economy/production/ArtisanalProducerDeps.hpp"
+#include "openvic-simulation/population/PopDeps.hpp"
 #include "openvic-simulation/military/Deployment.hpp"
 #include "openvic-simulation/misc/GameRulesManager.hpp"
+#include "openvic-simulation/population/PopsAggregateDeps.hpp"
 
 #include <snitch/snitch_macros_check.hpp>
 
@@ -22,7 +25,7 @@ namespace OpenVic::testing {
 	//   |       |         border between 1 and 6.
 	//   5 ----- 6
 	//
-	//   7 - 8 are sea, 7 touches 1.
+	//   7 - 8 are sea, 7 touches 1. Every province is a state, except that 2 and 3 are one together.
 	struct WarWorld {
 		GameRulesManager game_rules_manager;
 		GraphicalCultureType graphical_culture { "Generic", graphical_culture_index_t { 0 } };
@@ -46,14 +49,20 @@ namespace OpenVic::testing {
 		void load_definitions() {
 			// Reports the missing defines as errors, but loads those which are there
 			definitions->get_define_manager().load_defines_file(parse(
-				"defines = { military = { LAND_SPEED_MODIFIER = 0.25 NAVAL_SPEED_MODIFIER = 0.25 } }"
+				"defines = { pops = { PDEF_BASE_CON = 20 } military = { LAND_SPEED_MODIFIER = 0.25 NAVAL_SPEED_MODIFIER = 0.25 "
+				"POP_MIN_SIZE_FOR_REGIMENT_NONCORE_MULTIPLIER = 1 POP_MIN_SIZE_FOR_REGIMENT = 1000 "
+				"POP_SIZE_PER_REGIMENT = 3000 SIEGE_BRIGADES_MIN = 1 SIEGE_BRIGADES_MAX = 5 SIEGE_BRIGADES_BONUS = 0.5 } "
+				"diplomacy = { PEACE_COST_PRESTIGE = 10 PEACE_COST_DEMAND_STATE = 20 PEACE_COST_ANNEX = 90 "
+				"INFAMY_DEMAND_STATE = 5 INFAMY_ANNEX = 10 BREAKTRUCE_INFAMY_DEMAND_STATE = 3 BREAKTRUCE_PRESTIGE_ANNEX = -7 "
+				"DECLAREWAR_RELATION_ON_ACCEPT = -50 BASE_TRUCE_MONTHS = 60 PRESTIGE_REDUCTION_BASE = 5 "
+				"PRESTIGE_PRESTIGE_BASE = 4 } }"
 			));
 
 			ModifierManager& modifiers = definitions->get_modifier_manager();
 			REQUIRE(modifiers.setup_modifier_effects());
 
 			GoodDefinitionManager& goods = definitions->get_economy_manager().get_good_definition_manager();
-			REQUIRE(goods.load_goods_file(parse("raw = { iron = { color = { 1 2 3 } cost = 1 } }")));
+			REQUIRE(goods.load_goods_file(parse("raw = { iron = { color = { 1 2 3 } cost = 1 available_from_start = yes } }")));
 			REQUIRE(goods.generate_modifiers(modifiers));
 
 			IdeologyManager& ideologies = definitions->get_politics_manager().get_ideology_manager();
@@ -64,9 +73,12 @@ namespace OpenVic::testing {
 
 			PopManager& pops = definitions->get_pop_manager();
 			REQUIRE(pops.setup_stratas());
-			pops.reserve_pop_types_and_delayed_nodes(1);
+			pops.reserve_pop_types_and_delayed_nodes(2);
 			REQUIRE(pops.load_pop_type_file(
 				"farmers", goods, ideologies, parse("sprite = 1 color = { 1 2 3 } strata = poor")
+			));
+			REQUIRE(pops.load_pop_type_file(
+				"soldiers", goods, ideologies, parse("sprite = 2 color = { 1 2 3 } strata = poor can_be_recruited = yes")
 			));
 			pops.lock_pop_types();
 			REQUIRE(pops.generate_modifiers(modifiers));
@@ -77,7 +89,7 @@ namespace OpenVic::testing {
 			REQUIRE(terrains.generate_modifiers(modifiers));
 
 			UnitTypeManager& units = definitions->get_military_manager().get_unit_type_manager();
-			const auto add_unit_type = [&units](
+			const auto add_unit_type = [&units, &goods](
 				std::string_view name, UnitType::unit_category_t category, fixed_point_t speed, bool is_ship
 			) -> void {
 				UnitType::unit_type_args_t args;
@@ -87,14 +99,25 @@ namespace OpenVic::testing {
 				args.default_organisation = 30;
 				args.maximum_speed = speed;
 				args.build_time = Timespan(30);
+				args.starts_unlocked = name != "cavalry";
+				args.build_cost.emplace(&goods.get_good_definitions().front(), 30);
 				ShipType::ship_type_args_t ship_args;
 				ship_args.naval_icon = 1;
-				REQUIRE((is_ship ? units.add_ship_type(name, args, ship_args) : units.add_regiment_type(name, args, {})));
+				RegimentType::regiment_type_args_t regiment_args;
+				if (name == "ironclad") {
+					ship_args.min_port_level = 2;
+					ship_args.limit_per_port = 1;
+				} else if (name == "guard") {
+					regiment_args.allowed_cultures = regiment_allowed_cultures_t::PRIMARY_CULTURE;
+				}
+				REQUIRE((is_ship ? units.add_ship_type(name, args, ship_args) : units.add_regiment_type(name, args, regiment_args)));
 			};
-			units.reserve_all_unit_types(3);
+			units.reserve_all_unit_types(5);
 			add_unit_type("infantry", UnitType::unit_category_t::INFANTRY, 4, false);
 			add_unit_type("cavalry", UnitType::unit_category_t::CAVALRY, 8, false);
+			add_unit_type("guard", UnitType::unit_category_t::INFANTRY, 4, false);
 			add_unit_type("frigate", UnitType::unit_category_t::LIGHT_SHIP, 8, true);
+			add_unit_type("ironclad", UnitType::unit_category_t::BIG_SHIP, 8, true);
 			units.lock_all_unit_types();
 			REQUIRE(units.generate_modifiers(modifiers));
 
@@ -145,6 +168,16 @@ namespace OpenVic::testing {
 			map.lock_province_definitions();
 			REQUIRE(map.set_water_province_list({ "7", "8" }));
 			map.lock_water_provinces();
+			for (auto const& [name, provinces] : std::initializer_list<
+				std::pair<std::string_view, memory::vector<std::string_view>>
+			> { { "west", { "1" } }, { "middle", { "2", "3" } }, { "east", { "4" } }, { "south", { "5" } }, { "hills", { "6" } } }) {
+				memory::vector<std::reference_wrapper<const ProvinceDefinition>> definitions_in_region;
+				for (std::string_view province : provinces) {
+					definitions_in_region.emplace_back(get_province_definition(province));
+				}
+				REQUIRE(map.add_region(name, std::move(definitions_in_region), colour_t::from_integer(1)));
+			}
+			map.lock_regions();
 			REQUIRE(map.load_province_positions(
 				definitions->get_economy_manager().get_building_type_manager(), parse(
 					"1 = { unit = { x = 0 y = 100 } } 2 = { unit = { x = 100 y = 100 } } 3 = { unit = { x = 200 y = 100 } } "
@@ -164,6 +197,29 @@ namespace OpenVic::testing {
 			));
 		}
 
+		// Country 1 has the first one as its primary culture
+		void load_cultures() {
+			CultureManager& cultures = definitions->get_pop_manager().get_culture_manager();
+			REQUIRE(cultures.add_graphical_culture_type("Generic"));
+			cultures.lock_graphical_culture_types();
+			REQUIRE(cultures.add_culture_group(
+				"group", "european", &cultures.get_graphical_culture_types().front(), false, nullptr
+			));
+			cultures.lock_culture_groups();
+			for (std::string_view name : { "native", "foreign" }) {
+				REQUIRE(cultures.add_culture(
+					name, colour_t::from_integer(1), cultures.get_culture_groups().front(), {}, {}, 0, nullptr
+				));
+			}
+			cultures.lock_cultures();
+
+			ReligionManager& religions = definitions->get_pop_manager().get_religion_manager();
+			REQUIRE(religions.add_religion_group("group"));
+			religions.lock_religion_groups();
+			REQUIRE(religions.add_religion("faith", colour_t::from_integer(1), religions.get_religion_groups().front(), 1, false));
+			religions.lock_religions();
+		}
+
 		WarWorld() {
 			load_definitions();
 			load_map();
@@ -176,6 +232,7 @@ namespace OpenVic::testing {
 				));
 			}
 			countries.lock_country_definitions();
+			load_cultures();
 
 			instance = std::make_unique<InstanceManager>(game_rules_manager, *definitions, []() -> void {});
 			REQUIRE(instance->setup());
@@ -188,8 +245,25 @@ namespace OpenVic::testing {
 				REQUIRE(get_province(number).set_owner(&get_country(owner)));
 				REQUIRE(get_province(number).set_controller(&get_country(owner)));
 			}
+			PopManager const& pops = definitions->get_pop_manager();
+			const PopsAggregateDeps pops_aggregate_deps = get_pops_aggregate_deps();
+	REQUIRE(instance->get_map_instance().get_state_manager().generate_states(
+				definitions->get_map_definition(), instance->get_map_instance(), pops_aggregate_deps,
+				pops.get_stratas(), pops.get_pop_types()
+			));
 			REQUIRE(instance->start_game_session());
 		}
+
+		PopsAggregateDeps get_pops_aggregate_deps() const {
+			PopManager const& pops = definitions->get_pop_manager();
+			return {
+				ideology_index_t(definitions->get_politics_manager().get_ideology_manager().get_ideology_count()),
+				party_policy_index_t(definitions->get_politics_manager().get_issue_manager().get_party_policy_count()),
+				pop_type_index_t(pops.get_pop_type_count()),
+				reform_index_t(definitions->get_politics_manager().get_issue_manager().get_reform_count()),
+				strata_index_t(pops.get_strata_count())
+			};
+				}
 
 		CountryInstance& get_country(uint32_t index) {
 			return instance->get_country_instance_manager().get_country_instance_by_index(country_index_t(index));
@@ -230,6 +304,28 @@ namespace OpenVic::testing {
 				instance->get_map_instance(), get_country(country), deployment
 			));
 			return get_country(country).get_navies().back();
+		}
+
+		void add_soldiers(uint32_t province, std::string_view culture, int32_t size) {
+			struct NewPop : PopBase {
+				NewPop(PopType const& type, Culture const& culture, Religion const& religion, pop_size_t size)
+					: PopBase { type, culture, religion, size, 0, 0, nullptr } {}
+			};
+			PopManager const& pops = definitions->get_pop_manager();
+			const NewPop pop {
+				*pops.get_pop_type_by_identifier("soldiers"), *pops.get_culture_manager().get_culture_by_identifier(culture),
+				pops.get_religion_manager().get_religions().front(), pop_size_t(size)
+			};
+			const ArtisanalProducerDeps artisanal_producer_deps {
+				definitions->get_define_manager().get_economy_defines(),
+				definitions->get_economy_manager().get_good_definition_manager().get_good_definitions(),
+				definitions->get_modifier_manager().get_modifier_effect_cache()
+			};
+			const PopsAggregateDeps pops_aggregate_deps = get_pops_aggregate_deps();
+			REQUIRE(get_province(province).add_pop_vec(
+				std::span<const PopBase> { static_cast<PopBase const*>(&pop), 1 },
+				{ artisanal_producer_deps, instance->get_market_instance(), pops_aggregate_deps }
+			));
 		}
 
 		template<typename Action, typename... Args>
