@@ -10,15 +10,18 @@
 #include "openvic-simulation/dataloader/Dataloader.hpp"
 #include "openvic-simulation/DefinitionManager.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
+#include "openvic-simulation/economy/trading/MarketInstance.hpp"
+#include "openvic-simulation/economy/trading/MarketSellOrder.hpp"
+#include "openvic-simulation/map/ProvinceInstance.hpp"
 #include "openvic-simulation/misc/GameRulesManager.hpp"
 
 #include <snitch/snitch_macros_check.hpp>
 
-namespace OpenVic {
+namespace OpenVic::testing {
 	using namespace std::literals;
 
 	// The smallest world in which countries can exist and research, as the real game files can't be used in tests.
-	struct TestWorld {
+	struct World {
 		static constexpr size_t COUNTRY_COUNT = 41; // including the rebels at index 0
 
 		GameRulesManager game_rules_manager;
@@ -41,7 +44,7 @@ namespace OpenVic {
 			REQUIRE(modifiers.setup_modifier_effects());
 
 			GoodDefinitionManager& goods = definitions->get_economy_manager().get_good_definition_manager();
-			REQUIRE(goods.load_goods_file(parse("raw = { iron = { color = { 1 2 3 } cost = 1 } }")));
+			REQUIRE(goods.load_goods_file(parse("raw = { iron = { color = { 1 2 3 } cost = 1 available_from_start = yes } }")));
 			REQUIRE(goods.generate_modifiers(modifiers));
 
 			IdeologyManager& ideologies = definitions->get_politics_manager().get_ideology_manager();
@@ -80,7 +83,7 @@ namespace OpenVic {
 			REQUIRE(definitions->get_crime_manager().load_crime_modifiers(modifiers, parse("theft = { }")));
 		}
 
-		TestWorld(std::string_view inventions_text = "gadget = { limit = { } chance = { base = 0 } }") {
+		World(std::string_view inventions_text = "gadget = { limit = { } chance = { base = 0 } }") {
 			load_definitions();
 
 			TechnologyManager& technologies = definitions->get_research_manager().get_technology_manager();
@@ -170,6 +173,27 @@ namespace OpenVic {
 				}
 			}
 			return levels;
+		}
+
+		GoodDefinition const& get_iron() const {
+			return definitions->get_economy_manager().get_good_definition_manager().get_good_definitions().front();
+		}
+
+		void give_cash(CountryInstance& country, const fixed_point_t money) {
+			country.report_pop_income_tax(definitions->get_pop_manager().get_pop_types().front(), money, money);
+		}
+
+		// Ticks with iron for sale, as there are no pops to produce anything
+		void tick_with_iron(const fixed_point_t quantity) {
+			memory::vector<fixed_point_t> reusable_vector;
+			instance->get_market_instance().place_market_sell_order(
+				{
+					get_iron().index, std::nullopt, quantity, nullptr,
+					[](void*, SellResult const&, memory::vector<fixed_point_t>&) -> void {}
+				},
+				reusable_vector
+			);
+			instance->force_tick_and_update();
 		}
 
 		CountryInstance& get_country(const uint32_t index) {

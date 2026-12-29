@@ -97,6 +97,10 @@ bool ProvinceInstance::set_owner(CountryInstance* new_owner) {
 
 		owner = new_owner;
 
+		for (BuildingInstance& building : buildings) {
+			building.cancel_expansion();
+		}
+
 		update_parties_for_votes(new_owner);
 
 		for (Pop& pop : pops) {
@@ -262,7 +266,7 @@ void ProvinceInstance::update_modifier_sum(Date today, StaticModifierCache const
 			province_definition.is_coastal() ? static_modifier_cache.get_coastal() : static_modifier_cache.get_non_coastal()
 		);
 
-		// TODO - overseas, blockaded, no_adjacent_controlled, has_siege, occupied, nationalism, infrastructure
+		// TODO - overseas, blockaded, no_adjacent_controlled, has_siege, occupied, nationalism
 	}
 
 	// Erase expired event modifiers and add non-expired ones to the sum
@@ -276,7 +280,10 @@ void ProvinceInstance::update_modifier_sum(Date today, StaticModifierCache const
 	});
 
 	for (BuildingInstance const& building : buildings) {
-		modifier_sum.add_modifier(building.building_type);
+		// Every level counts, and nothing is added at level 0
+		const int32_t level = type_safe::get(building.get_level());
+		modifier_sum.add_modifier(building.building_type, level);
+		modifier_sum.add_modifier(static_modifier_cache.get_infrastructure(), building.building_type.infrastructure * level);
 	}
 
 	if (crime != nullptr) {

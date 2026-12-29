@@ -72,6 +72,7 @@ X(set_pause, bool) \
 X(set_speed, int64_t) \
 X(set_ai, country_index_t, bool) \
 X(set_ai_goal, country_index_t, ai_goal_t) \
+X(change_relation, country_index_t, country_index_t, int64_t) \
 X(expand_province_building, country_index_t, province_index_t, province_building_index_t) \
 X(set_strata_tax, country_index_t, strata_index_t, fixed_point_t) \
 X(set_army_spending, country_index_t, fixed_point_t) \
@@ -90,7 +91,11 @@ X(set_use_leader, unique_id_t, bool) \
 X(set_auto_create_leaders, country_index_t, bool) \
 X(set_auto_assign_leaders, country_index_t, bool) \
 X(set_mobilise, country_index_t, bool) \
-X(start_land_unit_recruitment, regiment_type_index_t, province_index_t, pop_id_in_province_t)
+X(start_land_unit_recruitment, regiment_type_index_t, province_index_t, pop_id_in_province_t) \
+X(move_unit_group, country_index_t, unique_id_t, province_index_t, bool) \
+X(split_unit_group, country_index_t, unique_id_t) \
+X(merge_unit_groups, country_index_t, unique_id_t, unique_id_t) \
+X(transfer_unit, country_index_t, unique_id_t, unique_id_t)
 // <--- ADD NEW GAME ACTIONS HERE (copy/edit an X(...) line)
 
 //the argument type alias for each game action

@@ -1,5 +1,6 @@
 #include "BuildingType.hpp"
 
+#include <algorithm>
 #include <optional>
 
 #include "openvic-simulation/core/error/ErrorMacros.hpp"
@@ -94,8 +95,8 @@ bool BuildingType::can_be_built_in(
 					continue;
 				}
 
-				const building_level_t other_building_level = province_in_state.get_buildings()[province_building_index.value()].get_level();
-				if (other_building_level > building_level_t(0)) {
+				BuildingInstance const& other_building = province_in_state.get_buildings()[province_building_index.value()];
+				if (other_building.get_level() > building_level_t(0) || other_building.is_expansion_in_progress()) {
 					return false;
 				}
 			}
@@ -111,6 +112,14 @@ bool BuildingType::can_be_built_in(
 
 bool BuildingType::can_be_built_in(ProvinceDefinition const& location) const {
 	return !is_port || location.has_port();
+}
+
+fixed_point_t BuildingType::get_money_cost(const building_level_t desired_level) const {
+	const int32_t level = type_safe::get(desired_level);
+	if (!is_port || level < 2) {
+		return 0;
+	}
+	return cost * (1 << std::min(level - 2, 16));
 }
 
 BuildingTypeManager::BuildingTypeManager() : infrastructure_building_type { nullptr }, port_building_type { nullptr } {}

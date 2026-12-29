@@ -108,6 +108,10 @@ namespace OpenVic {
 			ProvinceInstance const& location
 		) const;
 		[[nodiscard]] bool can_be_built_in(ProvinceDefinition const& location) const;
+
+		// Paid at once, on top of the goods. Only naval bases have it: nothing for the first level, the base cost for the
+		// second and twice as much for every level after that.
+		[[nodiscard]] fixed_point_t get_money_cost(building_level_t desired_level) const;
 	};
 
 	struct BuildingTypeManager {

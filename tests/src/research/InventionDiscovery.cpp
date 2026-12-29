@@ -7,29 +7,30 @@
 #include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
 
-#include "TestWorld.hpp"
+#include "World.hpp"
 
 #include <snitch/snitch_macros_check.hpp>
 #include <snitch/snitch_macros_test_case.hpp>
 
 using namespace OpenVic;
+using OpenVic::testing::World;
 
 namespace {
-	Invention const& get_invention(TestWorld const& world, std::string_view identifier) {
+	Invention const& get_invention(World const& world, std::string_view identifier) {
 		Invention const* invention =
 			world.definitions->get_research_manager().get_invention_manager().get_invention_by_identifier(identifier);
 		REQUIRE(invention != nullptr);
 		return *invention;
 	}
 
-	Technology const& get_technology(TestWorld const& world, std::string_view identifier) {
+	Technology const& get_technology(World const& world, std::string_view identifier) {
 		TechnologyManager const& technology_manager = world.definitions->get_research_manager().get_technology_manager();
 		Technology const* technology = technology_manager.get_technology_by_identifier(identifier);
 		REQUIRE(technology != nullptr);
 		return *technology;
 	}
 
-	size_t count_discoverers(TestWorld& world, Invention const& invention) {
+	size_t count_discoverers(World& world, Invention const& invention) {
 		size_t count = 0;
 		for (CountryInstance const& country : world.instance->get_country_instance_manager().get_country_instances()) {
 			count += country.is_invention_unlocked(invention);
@@ -39,7 +40,7 @@ namespace {
 }
 
 TEST_CASE("Conditions are evaluated against the country", "[research][conditions]") {
-	TestWorld world {
+	World world {
 		"tech = { limit = { army_tech_area_0 = 1 } chance = { base = 1 } } "
 		"no_tech = { limit = { NOT = { army_tech_area_0 = 1 } } chance = { base = 1 } } "
 		"both = { limit = { army_tech_area_0 = 1 culture_tech_area_0 = 1 } chance = { base = 1 } } "
@@ -88,7 +89,7 @@ TEST_CASE("Conditions are evaluated against the country", "[research][conditions
 }
 
 TEST_CASE("Invention chances add up and stay between 0 and 100", "[research][inventions]") {
-	TestWorld world {
+	World world {
 		"helped = { limit = { } chance = { base = 2 modifier = { factor = 3 civilized = yes } "
 		"modifier = { factor = 50 civilized = no } } } "
 		"hindered = { limit = { } chance = { base = 2 modifier = { factor = -5 civilized = yes } } } "
@@ -104,7 +105,7 @@ TEST_CASE("Invention chances add up and stay between 0 and 100", "[research][inv
 }
 
 TEST_CASE("Countries discover inventions once they are possible", "[research][inventions]") {
-	TestWorld world {
+	World world {
 		"sure = { limit = { army_tech_area_0 = 1 } chance = { base = 100 } } "
 		"likely = { limit = { } chance = { base = 50 } } "
 		"impossible = { limit = { } chance = { base = 0 } } "

@@ -226,11 +226,6 @@ ProvinceInstance const* UnitInstanceGroup::get_movement_destination_province() c
 	return !path.empty() ? &path.back().get() : nullptr;
 }
 
-Date UnitInstanceGroup::get_movement_arrival_date() const {
-	// TODO - calculate today + remaining movement cost / unit speed
-	return {};
-}
-
 bool UnitInstanceGroup::is_in_combat() const {
 	// TODO - check if in combat
 	return false;
@@ -426,10 +421,13 @@ void UnitInstanceManager::generate_leader(CountryInstance& country, T&& leader_b
 UnitInstanceManager::UnitInstanceManager(
 	CultureManager const& new_culture_manager,
 	LeaderTraitManager const& new_leader_trait_manager,
-	MilitaryDefines const& new_military_defines
+	MilitaryDefines const& new_military_defines,
+	BuildingTypeManager const& new_building_type_manager,
+	ModifierEffectCache const& new_modifier_effect_cache
 ) : culture_manager { new_culture_manager },
 	leader_trait_manager { new_leader_trait_manager },
-	military_defines { new_military_defines } {}
+	military_defines { new_military_defines },
+	movement { new_building_type_manager, new_military_defines, new_modifier_effect_cache } {}
 
 bool UnitInstanceManager::generate_deployment(
 	MapInstance& map_instance, CountryInstance& country, Deployment const& deployment
@@ -461,13 +459,269 @@ void UnitInstanceManager::update_gamestate() {
 	}
 }
 
-void UnitInstanceManager::tick() {
+void UnitInstanceManager::tick(MapInstance& map_instance, Date today) {
 	for (ArmyInstance& army : armies) {
 		army.tick();
+		tick_movement(map_instance, army, today);
 	}
 	for (NavyInstance& navy : navies) {
 		navy.tick();
+		tick_movement(map_instance, navy, today);
 	}
+}
+
+void UnitInstanceManager::stop_moving(UnitInstanceGroup& group) {
+	group.path.clear();
+	group.movement_progress = 0;
+	group.movement_required = 0;
+	group.movement_arrival_date = {};
+}
+
+void UnitInstanceManager::update_movement(MapInstance const& map_instance, UnitInstanceGroup& group, Date today) {
+	const fixed_point_t speed = movement.get_speed(group);
+	if (group.path.empty() || speed <= 0) {
+		stop_moving(group);
+		return;
+	}
+
+	fixed_point_t remaining = -group.movement_progress;
+	ProvinceInstance const* from = &group.location.get();
+	for (ProvinceInstance const& to : group.path) {
+		const fixed_point_t cost = movement.get_step_cost(map_instance, group, *from, to);
+		if (from == &group.location.get()) {
+			group.movement_required = cost;
+		}
+		remaining += cost;
+		from = &to;
+	}
+	group.movement_arrival_date = today + Timespan(std::max((remaining / speed).ceil<int32_t>(), 1));
+}
+
+void UnitInstanceManager::tick_movement(MapInstance& map_instance, UnitInstanceGroup& group, Date today) {
+	if (!group.is_moving()) {
+		return;
+	}
+
+	group.movement_progress += movement.get_speed(group);
+
+	while (!group.path.empty()) {
+		ProvinceInstance& next = group.path.front();
+
+		// Borders can close while a group is on its way
+		if (!movement.can_step(map_instance, group, group.location, next)) {
+			memory::vector<std::reference_wrapper<ProvinceInstance>> detour = movement.find_path(
+				map_instance, group, group.location, group.path.back()
+			);
+			stop_moving(group);
+			group.path = std::move(detour);
+			break;
+		}
+
+		const fixed_point_t cost = movement.get_step_cost(map_instance, group, group.location, next);
+		if (group.movement_progress < cost) {
+			break;
+		}
+		group.movement_progress -= cost;
+		group.path.erase(group.path.begin());
+		group.set_location(next);
+	}
+
+	update_movement(map_instance, group, today);
+}
+
+// Groups made by splitting are numbered, starting with the lowest number which the country isn't using
+static memory::string make_group_name(CountryInstance& country, unit_branch_t branch) {
+	const auto make_name = [branch](size_t number) -> memory::string {
+		const size_t last_two_digits = number % 100;
+		const size_t last_digit = number % 10;
+		std::string_view suffix = "th";
+		if (last_two_digits < 11 || last_two_digits > 13) {
+			suffix = last_digit == 1 ? "st" : last_digit == 2 ? "nd" : last_digit == 3 ? "rd" : "th";
+		}
+		return memory::fmt::format("{}{} {}", number, suffix, branch == LAND ? "Army" : "Fleet");
+	};
+	const auto is_used = [&country, branch](std::string_view name) -> bool {
+		const auto has_name = [name](UnitInstanceGroup const& group) -> bool {
+			return group.get_name() == name;
+		};
+		return branch == LAND
+			? std::any_of(country.get_armies().begin(), country.get_armies().end(), has_name)
+			: std::any_of(country.get_navies().begin(), country.get_navies().end(), has_name);
+	};
+
+	size_t number = 1;
+	memory::string name = make_name(number);
+	while (is_used(name)) {
+		name = make_name(++number);
+	}
+	return name;
+}
+
+UnitInstanceGroup& UnitInstanceManager::create_group_beside(UnitInstanceGroup const& group) {
+	CountryInstance& country = group.country;
+	const memory::string name = make_group_name(country, group.branch);
+	const auto create = [this, &group, &country, &name]<unit_branch_t Branch>() -> UnitInstanceGroup& {
+		UnitInstanceGroup& new_group = *get_unit_instance_groups<Branch>().emplace(
+			unique_id_counter++, name, country, group.location.get()
+		);
+		unit_instance_group_map.emplace(new_group.unique_id, new_group);
+		return new_group;
+	};
+	return group.branch == LAND ? create.template operator()<LAND>() : create.template operator()<NAVAL>();
+}
+
+void UnitInstanceManager::remove_group(UnitInstanceGroup& group) {
+	group.set_leader(nullptr);
+	group.location.get().remove_unit_instance_group(group);
+	group.country.get().remove_unit_instance_group(group);
+	unit_instance_group_map.erase(group.unique_id);
+	if (group.branch == LAND) {
+		armies.erase(armies.get_iterator(static_cast<ArmyInstance*>(&group)));
+	} else {
+		navies.erase(navies.get_iterator(static_cast<NavyInstance*>(&group)));
+	}
+}
+
+UnitInstanceGroup* UnitInstanceManager::get_group_of(CountryInstance const& country, unique_id_t group_id) {
+	UnitInstanceGroup* const group = get_unit_instance_group_by_unique_id(group_id);
+	return group != nullptr && group->country.get() == country ? group : nullptr;
+}
+
+UnitInstanceGroup* UnitInstanceManager::get_group_with_unit(CountryInstance& country, unique_id_t unit_id) {
+	const auto find_in = [unit_id](auto const& groups) -> UnitInstanceGroup* {
+		for (UnitInstanceGroup& group : groups) {
+			for (UnitInstance const& unit : group.units) {
+				if (unit.unique_id == unit_id) {
+					return &group;
+				}
+			}
+		}
+		return nullptr;
+	};
+	UnitInstanceGroup* const army = find_in(country.get_unit_instance_groups<LAND>());
+	return army != nullptr ? army : find_in(country.get_unit_instance_groups<NAVAL>());
+}
+
+bool UnitInstanceManager::move_group(
+	MapInstance& map_instance, CountryInstance const& country, unique_id_t group_id, ProvinceInstance& destination,
+	bool append, Date today
+) {
+	UnitInstanceGroup* const group = get_group_of(country, group_id);
+	if (group == nullptr || movement.get_speed(*group) <= 0) {
+		return false;
+	}
+
+	append &= group->is_moving();
+	ProvinceInstance const& start = append ? group->path.back() : group->location;
+	if (start == destination) {
+		const bool was_moving = group->is_moving() && !append;
+		if (was_moving) {
+			stop_moving(*group);
+		}
+		return was_moving;
+	}
+
+	memory::vector<std::reference_wrapper<ProvinceInstance>> path = movement.find_path(
+		map_instance, *group, start, destination
+	);
+	if (path.empty()) {
+		return false;
+	}
+
+	if (append) {
+		group->path.insert(group->path.end(), path.begin(), path.end());
+	} else {
+		// Keep the distance already covered if the first step stays the same
+		if (!group->is_moving() || group->path.front().get() != path.front().get()) {
+			group->movement_progress = 0;
+		}
+		group->path = std::move(path);
+	}
+	update_movement(map_instance, *group, today);
+	return true;
+}
+
+bool UnitInstanceManager::split_group(CountryInstance const& country, unique_id_t group_id) {
+	UnitInstanceGroup* const group = get_group_of(country, group_id);
+	if (group == nullptr || group->get_unit_count() < 2 || group->is_in_combat()) {
+		return false;
+	}
+
+	// Every second unit of each type leaves. Types with an odd number take turns in who keeps the extra unit.
+	ordered_map<UnitType const*, bool> next_leaves;
+	memory::vector<std::reference_wrapper<UnitInstance>> leaving;
+	bool first_leaves = false;
+	for (UnitInstance& unit : group->units) {
+		if (next_leaves.emplace(&unit.unit_type, first_leaves).second) {
+			first_leaves = !first_leaves;
+		}
+		bool& leaves = next_leaves.at(&unit.unit_type);
+		if (leaves) {
+			leaving.emplace_back(unit);
+		}
+		leaves = !leaves;
+	}
+
+	UnitInstanceGroup& new_group = create_group_beside(*group);
+	for (UnitInstance& unit : leaving) {
+		group->remove_unit(unit);
+		new_group.add_unit(unit);
+	}
+	return true;
+}
+
+bool UnitInstanceManager::merge_groups(CountryInstance const& country, unique_id_t target_id, unique_id_t source_id) {
+	UnitInstanceGroup* const target = get_group_of(country, target_id);
+	UnitInstanceGroup* const source = get_group_of(country, source_id);
+	if (
+		target == nullptr || source == nullptr || target == source || target->branch != source->branch
+		|| target->location.get() != source->location.get() || target->is_in_combat() || source->is_in_combat()
+	) {
+		return false;
+	}
+
+	for (UnitInstance& unit : source->units) {
+		target->add_unit(unit);
+	}
+	source->units.clear();
+	if (target->leader == nullptr) {
+		LeaderInstance* const leader = source->leader;
+		source->set_leader(nullptr);
+		target->set_leader(leader);
+	}
+	remove_group(*source);
+	return true;
+}
+
+bool UnitInstanceManager::transfer_unit(CountryInstance& country, unique_id_t unit_id, unique_id_t companion_id) {
+	UnitInstance* const unit = get_unit_instance_by_unique_id(unit_id);
+	UnitInstanceGroup* const source = get_group_with_unit(country, unit_id);
+	if (unit == nullptr || source == nullptr || source->is_in_combat()) {
+		return false;
+	}
+
+	UnitInstanceGroup* target;
+	if (unit_id == companion_id) {
+		if (source->get_unit_count() < 2) {
+			return false;
+		}
+		target = &create_group_beside(*source);
+	} else {
+		target = get_group_with_unit(country, companion_id);
+		if (
+			target == nullptr || target == source || target->branch != source->branch
+			|| target->location.get() != source->location.get() || target->is_in_combat()
+		) {
+			return false;
+		}
+	}
+
+	source->remove_unit(*unit);
+	target->add_unit(*unit);
+	if (source->empty()) {
+		remove_group(*source);
+	}
+	return true;
 }
 
 LeaderInstance* UnitInstanceManager::get_leader_instance_by_unique_id(unique_id_t unique_id) {

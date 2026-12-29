@@ -1,5 +1,6 @@
 #include "BuildingInstance.hpp"
 
+#include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/economy/BuildingType.hpp"
 
 using namespace OpenVic;
@@ -31,10 +32,24 @@ bool BuildingInstance::expand(
 		return false;
 	}
 
-	//TODO add construction costs to actor
+	const building_level_t next_level = level + building_level_t(1);
+	if (!actor.pay_construction_money(building_type.get_money_cost(next_level))) {
+		return false;
+	}
+
+	construction_project.start(actor, actor.get_construction_goods_cost(building_type));
+	actor.add_construction_project(construction_project);
 	expansion_state = ExpansionState::Preparing;
 	expansion_progress = 0;
 	return true;
+}
+
+void BuildingInstance::cancel_expansion() {
+	if (is_expansion_in_progress()) {
+		construction_project.stop();
+		expansion_state = ExpansionState::CannotExpand;
+		expansion_progress = 0;
+	}
 }
 
 /* REQUIREMENTS:
@@ -43,20 +58,23 @@ bool BuildingInstance::expand(
 void BuildingInstance::update_gamestate(Date today) {
 	switch (expansion_state) {
 	case ExpansionState::Preparing:
-		start_date = today;
-		end_date = start_date + building_type.build_time;
 		break;
 	case ExpansionState::Expanding:
-		expansion_progress = fixed_point_t { static_cast<int32_t>((today - start_date).to_int()) }
-			/ static_cast<int32_t>((end_date - start_date).to_int());
+		expansion_progress = end_date > start_date
+			? fixed_point_t { static_cast<int32_t>((today - start_date).to_int()) }
+				/ static_cast<int32_t>((end_date - start_date).to_int())
+			: fixed_point_t::_1;
 		break;
 	default: expansion_state = _can_expand() ? ExpansionState::CanExpand : ExpansionState::CannotExpand;
 	}
 }
 
 void BuildingInstance::tick(Date today) {
-	if (expansion_state == ExpansionState::Preparing) {
+	if (expansion_state == ExpansionState::Preparing && construction_project.is_everything_gathered()) {
+		construction_project.stop();
 		expansion_state = ExpansionState::Expanding;
+		start_date = today;
+		end_date = today + building_type.build_time;
 	}
 	if (expansion_state == ExpansionState::Expanding) {
 		if (end_date <= today) {

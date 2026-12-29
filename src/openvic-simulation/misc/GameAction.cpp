@@ -48,6 +48,19 @@ bool GameActionManager::VariantVisitor::operator() (set_ai_goal_argument_t const
 	return old_goal != ai_state.goal;
 }
 
+// Diplomacy
+bool GameActionManager::VariantVisitor::operator() (change_relation_argument_t const& argument) const {
+	const auto [country_index, target_index, change] = argument;
+	if (country_index == target_index) {
+		spdlog::error_s("Attempted to change a country's relation with itself!");
+		return false;
+	}
+	CountryInstanceManager& country_instance_manager = instance_manager.get_country_instance_manager();
+	return country_instance_manager.get_country_instance_by_index(country_index).change_relations_with(
+		country_instance_manager.get_country_instance_by_index(target_index), change
+	);
+}
+
 // Production
 bool GameActionManager::VariantVisitor::operator() (expand_province_building_argument_t const& argument) const {
 	const auto [country_index, province_index, province_building_index] = argument;
@@ -332,4 +345,42 @@ bool GameActionManager::VariantVisitor::operator() (start_land_unit_recruitment_
 	//TODO verify pop is recruitable and has enough size (pop.try_recruit())
 	//TODO actually instantiate a regiment in recruitment state
 	return false;
+}
+
+// The last argument is whether to go there after the current path instead of straight away
+bool GameActionManager::VariantVisitor::operator() (move_unit_group_argument_t const& argument) const {
+	const auto [country_index, group_id, province_index, append] = argument;
+	CountryInstance const& country =
+		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index);
+
+	ProvinceInstance* const destination = instance_manager.get_map_instance().get_province_instance_by_index(province_index);
+	if (OV_unlikely(destination == nullptr)) {
+		spdlog::error_s("GAME_ACTION_MOVE_UNIT_GROUP called with invalid province index: {}", province_index);
+		return false;
+	}
+
+	return instance_manager.get_unit_instance_manager().move_group(
+		instance_manager.get_map_instance(), country, group_id, *destination, append, instance_manager.get_today()
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (split_unit_group_argument_t const& argument) const {
+	const auto [country_index, group_id] = argument;
+	return instance_manager.get_unit_instance_manager().split_group(
+		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index), group_id
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (merge_unit_groups_argument_t const& argument) const {
+	const auto [country_index, target_id, source_id] = argument;
+	return instance_manager.get_unit_instance_manager().merge_groups(
+		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index), target_id, source_id
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (transfer_unit_argument_t const& argument) const {
+	const auto [country_index, unit_id, companion_id] = argument;
+	return instance_manager.get_unit_instance_manager().transfer_unit(
+		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index), unit_id, companion_id
+	);
 }
