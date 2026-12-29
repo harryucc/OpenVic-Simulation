@@ -167,6 +167,8 @@ void GoodMarket::execute_orders(
 				max_quantity_to_buy_sum += max_quantity;
 				money_left_to_spend_sum += max_quantity * max_next_price;
 				purchasing_power_sum += max_quantity;
+				//keep each order equal to what was added to the sum, so removing orders can't push the sum below the true total
+				purchasing_power_per_order[i] = max_quantity;
 			} else {
 				max_quantity_to_buy_sum += purchasing_power;
 				money_left_to_spend_sum += money_to_spend;
@@ -185,45 +187,42 @@ void GoodMarket::execute_orders(
 				new_price = max_next_price;
 			}
 
+			//Satisfying a buyer never lowers the share of the others, so a pass can carry on after satisfying someone.
+			//Restarting for every satisfied buyer is quadratic, which takes seconds with tens of thousands of pops.
+			//The last pass satisfies nobody, so every remaining share is based on the final sums.
 			bool someone_bought_max_quantity;
 			do {
 				someone_bought_max_quantity = false;
 				for (size_t i = 0; i < buy_up_to_orders.size(); i++) {
-					GoodBuyUpToOrder const& buy_up_to_order = buy_up_to_orders[i];
-					const fixed_point_t max_quantity = buy_up_to_order.max_quantity;
+					const fixed_point_t max_quantity = buy_up_to_orders[i].max_quantity;
+					const fixed_point_t purchasing_power = purchasing_power_per_order[i];
 					fixed_point_t& distributed_supply = quantity_bought_per_order[i];
-					if (distributed_supply == max_quantity) {
+					if (distributed_supply == max_quantity || purchasing_power <= 0) {
+						//already satisfied, or can't afford anything
 						continue;
-					}
-
-					const std::optional<country_index_t> country_index_optional = buy_up_to_order.country_index_optional;
-					if (country_index_optional.has_value()) {
-						//subtract as it might be updated below
-						actual_bought_per_country[country_index_optional.value()] -= distributed_supply;
 					}
 
 					distributed_supply = fp::mul_div(
 						remaining_supply,
-						purchasing_power_per_order[i],
-						purchasing_power_sum
+						purchasing_power,
+						purchasing_power_sum //>= purchasing_power > 0
 					);
 
 					if (distributed_supply >= max_quantity) {
 						someone_bought_max_quantity = true;
 						distributed_supply = max_quantity;
 						remaining_supply -= max_quantity;
-						purchasing_power_sum -= purchasing_power_per_order[i];
-					}
-
-					if (country_index_optional.has_value()) {
-						actual_bought_per_country[country_index_optional.value()] += distributed_supply;
-					}
-
-					if (someone_bought_max_quantity) {
-						break;
+						purchasing_power_sum -= purchasing_power;
 					}
 				}
 			} while (someone_bought_max_quantity);
+
+			for (size_t i = 0; i < buy_up_to_orders.size(); i++) {
+				const std::optional<country_index_t> country_index_optional = buy_up_to_orders[i].country_index_optional;
+				if (country_index_optional.has_value()) {
+					actual_bought_per_country[country_index_optional.value()] += quantity_bought_per_order[i];
+				}
+			}
 
 			execute_buy_orders(
 				new_price,

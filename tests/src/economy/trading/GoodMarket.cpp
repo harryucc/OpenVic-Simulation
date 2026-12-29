@@ -211,3 +211,53 @@ TEST_CASE("GoodMarket seller never sells more than it offered", "[GoodMarket]") 
 		CHECK(good_market.get_quantity_traded_yesterday() >= offered_quantity);
 	}
 }
+
+TEST_CASE("GoodMarket fully supplies tens of thousands of buyers when supply matches demand", "[GoodMarket]") {
+	struct Buyer {
+		fixed_point_t max_quantity;
+		fixed_point_t bought = 0;
+
+		static void after_buy(void* actor, BuyResult const& buy_result) {
+			static_cast<Buyer*>(actor)->bought = buy_result.quantity_bought;
+		}
+	};
+
+	GoodMarket good_market { game_rules_manager, available_good_definition };
+
+	// Supply exactly matches demand, so every buyer that can pay gets everything they want.
+	// The old algorithm restarted for each of them, which took over a second for this many.
+	static constexpr size_t BUYER_COUNT = 40000;
+	memory::vector<Buyer> buyers;
+	buyers.reserve(BUYER_COUNT);
+	fixed_point_t supply = 0;
+	for (size_t i = 0; i < BUYER_COUNT; ++i) {
+		const bool can_pay = i % 4 != 0;
+		Buyer& buyer = buyers.emplace_back(Buyer { fixed_point_t::parse_raw(1 + i % 1000) });
+		if (can_pay) {
+			supply += buyer.max_quantity;
+		}
+		good_market.add_buy_up_to_order({
+			std::nullopt,
+			buyer.max_quantity,
+			can_pay ? buyer.max_quantity * good_market.get_max_next_price() + fixed_point_t::epsilon : fixed_point_t::_0,
+			&buyer,
+			Buyer::after_buy
+		});
+	}
+
+	good_market.add_market_sell_order({ std::nullopt, supply, nullptr, Trader::after_sell });
+
+	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0 {}, reusable_country_map_1 {};
+	std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
+	good_market.execute_orders(reusable_country_map_0, reusable_country_map_1, reusable_vectors);
+
+	size_t wrong_quantities = 0;
+	for (size_t i = 0; i < BUYER_COUNT; ++i) {
+		const fixed_point_t expected = i % 4 != 0 ? buyers[i].max_quantity : fixed_point_t::_0;
+		if (buyers[i].bought != expected) {
+			++wrong_quantities;
+		}
+	}
+	CHECK(wrong_quantities == 0);
+	CHECK(good_market.get_quantity_traded_yesterday() == supply);
+}
