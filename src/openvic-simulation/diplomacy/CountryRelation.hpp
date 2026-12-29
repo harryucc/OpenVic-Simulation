@@ -241,6 +241,34 @@ namespace OpenVic {
 			Sphere
 		};
 
+		static constexpr relation_value_type MIN_RELATION = -200;
+		static constexpr relation_value_type MAX_RELATION = 200;
+		static constexpr relation_value_type OPPOSED_RELATION = -50;
+		static constexpr relation_value_type HOSTILE_RELATION = -100;
+
+		static constexpr relation_value_type add_to_relation(const relation_value_type relation, const int64_t change) {
+			// Limiting the change first means that the sum can't overflow
+			constexpr int64_t MAX_CHANGE = MAX_RELATION - MIN_RELATION;
+			return static_cast<relation_value_type>(std::clamp<int64_t>(
+				relation + std::clamp<int64_t>(change, -MAX_CHANGE, MAX_CHANGE), MIN_RELATION, MAX_RELATION
+			));
+		}
+
+		// A bad relation leads to a bad opinion, which recovers once the relation does. Good opinions still have to be
+		// earned in other ways, and spheres of influence aren't affected.
+		static constexpr OpinionType fit_opinion_to_relation(const OpinionType opinion, const relation_value_type relation) {
+			if (opinion == OpinionType::Sphere) {
+				return opinion;
+			}
+			if (relation <= HOSTILE_RELATION) {
+				return OpinionType::Hostile;
+			}
+			if (relation <= OPPOSED_RELATION) {
+				return OpinionType::Opposed;
+			}
+			return std::max(opinion, OpinionType::Neutral);
+		}
+
 		using influence_priority_value_type = uint8_t;
 
 	private:

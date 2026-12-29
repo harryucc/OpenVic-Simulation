@@ -464,6 +464,9 @@ namespace OpenVic {
 
 		CountryRelationManager::relation_value_type get_relations_with(CountryInstance const& country) const;
 		void set_relations_with(CountryInstance& country, CountryRelationManager::relation_value_type relations);
+		// Keeps the relation within its limits, and updates what this country thinks of the other one to match.
+		// Returns true if anything changed.
+		bool change_relations_with(CountryInstance& country, int64_t change);
 
 		[[nodiscard]] bool has_alliance_with(CountryInstance const& country) const;
 		void set_alliance_with(CountryInstance& country, bool alliance = true);

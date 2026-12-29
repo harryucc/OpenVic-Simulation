@@ -239,3 +239,39 @@ TEST_CASE("A goal can be set from outside and is kept for a year", "[ai][ai-mana
 		== calculate_ai_budget(goal, country.get_ai_state().austerity, false).education
 	);
 }
+
+TEST_CASE("Changing relations is limited and affects opinions", "[CountryRelation]") {
+	using CRM = CountryRelationManager;
+	using enum CRM::OpinionType;
+
+	World world;
+	CountryInstance& country = world.get_country(1);
+	CountryInstance& target = world.get_country(2);
+	const auto change_relation = [&](const int64_t change) -> void {
+		CHECK(world.instance->queue_game_action<change_relation_argument_t>(country.index, target.index, change));
+		world.instance->force_tick_and_update();
+	};
+
+	change_relation(-15);
+	CHECK(country.get_relations_with(target) == -15);
+	CHECK(target.get_relations_with(country) == -15);
+	CHECK(country.get_opinion_of(target) == Neutral);
+
+	change_relation(-35);
+	CHECK(country.get_opinion_of(target) == Opposed);
+	// Only the country which was insulted changes its mind
+	CHECK(target.get_opinion_of(country) == Neutral);
+
+	change_relation(-1000);
+	CHECK(country.get_relations_with(target) == CRM::MIN_RELATION);
+	CHECK(country.get_opinion_of(target) == Hostile);
+
+	change_relation(1000);
+	CHECK(country.get_relations_with(target) == CRM::MAX_RELATION);
+	CHECK(country.get_opinion_of(target) == Neutral);
+
+	country.set_opinion_of(target, Sphere);
+	change_relation(-1000);
+	CHECK(country.get_opinion_of(target) == Sphere);
+	CHECK(target.get_sphere_owner_untracked() == &country);
+}
