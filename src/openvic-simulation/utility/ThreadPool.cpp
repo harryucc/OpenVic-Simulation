@@ -25,8 +25,7 @@ void ThreadPool::loop_until_cancelled(
 	ProductionTypeManager const& production_type_manager,
 	forwardable_span<const CountryInstance> country_keys,
 	const good_index_t good_count,
-	const strata_index_t strata_count,
-	forwardable_span<WorkBundle> work_bundles
+	const strata_index_t strata_count
 ) {
 	memory::FixedVector<char, good_index_t> reusable_goods_mask { good_count, {} };
 
@@ -74,7 +73,8 @@ void ThreadPool::loop_until_cancelled(
 			case work_t::NONE:
 				break;
 			case work_t::GOOD_EXECUTE_ORDERS:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (GoodMarket& good : work_bundle.goods_chunk) {
 						good.execute_orders(
 							reusable_country_map_0,
@@ -85,7 +85,8 @@ void ThreadPool::loop_until_cancelled(
 				}
 				break;
 			case work_t::PROVINCE_TICK:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
 						province.province_tick(
 							current_date,
@@ -98,14 +99,16 @@ void ThreadPool::loop_until_cancelled(
 				}
 				break;
 			case work_t::PROVINCE_UPDATE_GAMESTATE:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
 						province.update_gamestate(*instance_manager_for_gamestate_update);
 					}
 				}
 				break;
 			case work_t::PROVINCE_INITIALISE_FOR_NEW_GAME:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
 						province.initialise_for_new_game(
 							current_date,
@@ -118,7 +121,8 @@ void ThreadPool::loop_until_cancelled(
 				}
 				break;
 			case work_t::COUNTRY_TICK_BEFORE_MAP:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (CountryInstance& country : work_bundle.countries_chunk) {
 						country.country_tick_before_map(
 							reusable_goods_mask,
@@ -129,7 +133,8 @@ void ThreadPool::loop_until_cancelled(
 				}
 				break;
 			case work_t::COUNTRY_TICK_AFTER_MAP:
-				for (WorkBundle& work_bundle : work_bundles) {
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (CountryInstance& country : work_bundle.countries_chunk) {
 						country.country_tick_after_map(current_date);
 					}
@@ -146,6 +151,11 @@ void ThreadPool::loop_until_cancelled(
 	}
 }
 
+WorkBundle* ThreadPool::take_work_bundle() {
+	const std::size_t index = next_work_bundle.fetch_add(1, std::memory_order_relaxed);
+	return index < WORK_BUNDLE_COUNT ? &all_work_bundles[index] : nullptr;
+}
+
 void ThreadPool::process_work(const work_t work_type) {
 	{
 		std::unique_lock<std::mutex> thread_lock { thread_mutex };
@@ -156,6 +166,7 @@ void ThreadPool::process_work(const work_t work_type) {
 		{
 			std::lock_guard<std::mutex> completed_lock { completed_mutex };
 			active_work_count = threads.size();
+			next_work_bundle.store(0, std::memory_order_relaxed);
 		}
 
 		for (work_t& work_for_thread : work_per_thread) {
@@ -246,24 +257,14 @@ void ThreadPool::initialise_threadpool(
 		provinces_begin = provinces_end;
 	}
 
-	const std::size_t max_worker_threads = std::min(
-		std::max<std::size_t>(std::thread::hardware_concurrency(), 1),
-		WORK_BUNDLE_COUNT
-	);
+	//Leave some cores for drawing the game, otherwise it stutters while a day is calculated.
+	const std::size_t hardware_threads = std::max<std::size_t>(std::thread::hardware_concurrency(), 1);
+	const std::size_t reserved_threads = std::min<std::size_t>(hardware_threads / 4, 4);
+	const std::size_t max_worker_threads = std::min(hardware_threads - reserved_threads, WORK_BUNDLE_COUNT);
 	threads.reserve(max_worker_threads);
 	work_per_thread.resize(max_worker_threads, work_t::NONE);
 
-	
-	const auto [work_bundles_quotient, work_bundles_remainder] = std::ldiv(WORK_BUNDLE_COUNT, max_worker_threads);
-	auto work_bundles_begin = all_work_bundles.begin();
-
 	for (std::size_t i = 0; i < max_worker_threads; ++i) {
-		const std::size_t work_bundles_chunk_size = i < work_bundles_remainder
-			? work_bundles_quotient + 1
-			: work_bundles_quotient;
-
-		auto work_bundles_end = work_bundles_begin + work_bundles_chunk_size;
-
 		threads.emplace_back(
 			[
 				this,
@@ -275,9 +276,7 @@ void ThreadPool::initialise_threadpool(
 				&production_type_manager,
 				countries,
 				good_count = good_index_t(goods.size()),
-				strata_count,
-				work_bundles_begin,
-				work_bundles_end
+				strata_count
 			]() -> void {
 				loop_until_cancelled(
 					work_for_thread,
@@ -288,13 +287,10 @@ void ThreadPool::initialise_threadpool(
 					production_type_manager,
 					countries,
 					good_count,
-					strata_count,
-					std::span<WorkBundle>{ work_bundles_begin, work_bundles_end }
+					strata_count
 				);
 			}
 		);
-
-		work_bundles_begin = work_bundles_end;
 	}
 }
 

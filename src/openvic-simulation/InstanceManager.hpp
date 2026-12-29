@@ -76,20 +76,23 @@ namespace OpenVic {
 		memory::vector<game_action_t> game_action_queue;
 		bool gamestate_needs_update = false, currently_updating_gamestate = false, currently_executing_game_actions = false;
 
-		// The slow part of a tick (countries, provinces and market) runs on this thread when started by update_clock,
-		// so the caller can keep drawing frames. Everything else, including all callbacks, runs on the caller's thread.
+		// Ticks started by update_clock run on this thread, including the gamestate calculation that follows them, so the
+		// caller can keep drawing frames. Only gamestate_updated is called on the caller's thread. This means signals of
+		// simulation values can be emitted on this thread, so UI code must refresh in gamestate_updated instead.
 		// Mutable as waiting for the thread doesn't change the state callers can observe.
 		mutable std::thread background_tick_thread;
 		std::atomic<bool> background_tick_done = false;
 		bool background_tick_in_flight = false, ticks_run_in_background = false;
+		// True if nothing changed since the gamestate was last calculated, so only gamestate_updated still has to be called
+		bool gamestate_calculated = false;
 
 		using tick_clock_t = std::chrono::steady_clock;
 		struct tick_durations_t {
-			tick_clock_t::duration countries {}, provinces {}, market {};
+			tick_clock_t::duration countries {}, provinces {}, market {}, gamestate {};
 		} tick_durations;
 
 		void run_tick_work();
-		void finish_tick();
+		void calculate_gamestate();
 		void complete_background_tick();
 
 		void update_modifier_sums();
