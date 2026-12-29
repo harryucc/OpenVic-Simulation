@@ -381,6 +381,11 @@ bool InstanceManager::load_bookmark(Bookmark const& new_bookmark) {
 		definition_manager.get_pop_manager().get_pop_types()
 	);
 
+	map_instance.apply_history_to_states(
+		definition_manager.get_history_manager().get_province_manager(), today,
+		definition_manager.get_economy_manager().get_building_type_manager()
+	);
+
 	bool all_has_state = true;
 	for (ProvinceInstance const& province_instance : map_instance.get_province_instances()) {
 		if (!province_instance.province_definition.is_water() && OV_unlikely(province_instance.get_state() == nullptr)) {

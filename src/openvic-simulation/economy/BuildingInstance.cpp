@@ -32,6 +32,14 @@ bool BuildingInstance::expand(
 		return false;
 	}
 
+	return start_expansion(actor);
+}
+
+bool BuildingInstance::start_expansion(CountryInstance& actor) {
+	if (expansion_state != ExpansionState::CanExpand) {
+		return false;
+	}
+
 	const building_level_t next_level = level + building_level_t(1);
 	if (!actor.pay_construction_money(building_type.get_money_cost(next_level))) {
 		return false;

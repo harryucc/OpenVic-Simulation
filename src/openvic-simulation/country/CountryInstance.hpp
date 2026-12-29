@@ -172,6 +172,7 @@ namespace OpenVic {
 		ValueHistory<fixed_point_t> PROPERTY(balance_history);
 		OV_STATE_PROPERTY(fixed_point_t, gold_income);
 		atomic_fixed_point_t PROPERTY(cash_stockpile);
+		fixed_point_t PROPERTY(factory_subsidies_spending_yesterday);
 		spin_mutex taxable_income_mutex;
 		OV_IFLATMAP_PROPERTY(PopType, fixed_point_t, taxable_income_by_pop_type);
 		OV_STATE_PROPERTY(fixed_point_t, tax_efficiency);
@@ -560,6 +561,9 @@ namespace OpenVic {
 		// Fails without paying anything if there isn't enough cash
 		[[nodiscard]] bool pay_construction_money(fixed_point_t money);
 		void add_construction_project(ConstructionProject& project);
+		// Has to be called before a project is destroyed
+		void remove_construction_project(ConstructionProject const& project);
+		void add_to_cash_stockpile(fixed_point_t money);
 
 		// Adds delta to the current war exhaustion value and clamps it to the range [0, war_exhaustion_max].
 		void change_war_exhaustion(fixed_point_t delta);
@@ -672,6 +676,7 @@ namespace OpenVic {
 		}
 
 		void gather_construction_goods();
+		void pay_factory_subsidies();
 
 		static void after_buy(void* actor, BuyResult const& buy_result);
 		//matching GoodMarketSellOrder::callback_t

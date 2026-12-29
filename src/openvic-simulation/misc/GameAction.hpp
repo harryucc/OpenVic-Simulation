@@ -74,6 +74,12 @@ X(set_ai, country_index_t, bool) \
 X(set_ai_goal, country_index_t, ai_goal_t) \
 X(change_relation, country_index_t, country_index_t, int64_t) \
 X(expand_province_building, country_index_t, province_index_t, province_building_index_t) \
+X(build_factory, country_index_t, province_index_t, building_type_index_t) \
+X(expand_factory, country_index_t, province_index_t, building_type_index_t) \
+X(destroy_factory, country_index_t, province_index_t, building_type_index_t) \
+X(set_factory_closed, country_index_t, province_index_t, building_type_index_t, bool) \
+X(set_factory_subsidised, country_index_t, province_index_t, building_type_index_t, bool) \
+X(set_factory_priority, country_index_t, province_index_t, building_type_index_t, int64_t) \
 X(set_strata_tax, country_index_t, strata_index_t, fixed_point_t) \
 X(set_army_spending, country_index_t, fixed_point_t) \
 X(set_navy_spending, country_index_t, fixed_point_t) \
