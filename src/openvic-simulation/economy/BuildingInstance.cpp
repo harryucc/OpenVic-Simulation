@@ -17,7 +17,8 @@ bool BuildingInstance::_can_expand() const {
 bool BuildingInstance::expand(
 	ModifierEffectCache const& modifier_effect_cache,
 	CountryInstance& actor,
-	ProvinceInstance const& location
+	ProvinceInstance const& location,
+	const project_sponsor_t new_sponsor
 ) {
 	if (expansion_state != ExpansionState::CanExpand) {
 		return false;
@@ -27,15 +28,16 @@ bool BuildingInstance::expand(
 		modifier_effect_cache,
 		level+1,
 		actor,
-		location
+		location,
+		new_sponsor
 	)) {
 		return false;
 	}
 
-	return start_expansion(actor);
+	return start_expansion(actor, new_sponsor);
 }
 
-bool BuildingInstance::start_expansion(CountryInstance& actor) {
+bool BuildingInstance::start_expansion(CountryInstance& actor, const project_sponsor_t new_sponsor) {
 	if (expansion_state != ExpansionState::CanExpand) {
 		return false;
 	}
@@ -47,6 +49,7 @@ bool BuildingInstance::start_expansion(CountryInstance& actor) {
 
 	construction_project.start(actor, actor.get_construction_goods_cost(building_type));
 	actor.add_construction_project(construction_project);
+	sponsor = new_sponsor;
 	expansion_state = ExpansionState::Preparing;
 	expansion_progress = 0;
 	return true;

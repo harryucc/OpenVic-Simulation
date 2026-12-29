@@ -50,7 +50,7 @@ namespace OpenVic::testing {
 			"employees = { { poptype = craftsmen effect = throughput amount = 0.8 } "
 			"{ poptype = clerks effect = output effect_multiplier = 1.5 amount = 0.2 } } }";
 
-		void load_definitions() {
+		void load_definitions(const bool has_history) {
 			// Reports the missing defines as errors, but sets the ones which can't be 0
 			definitions->get_define_manager().load_defines_file(parse("defines = { pops = { PDEF_BASE_CON = 20 } }"));
 
@@ -72,11 +72,12 @@ namespace OpenVic::testing {
 
 			PopManager& pops = definitions->get_pop_manager();
 			REQUIRE(pops.setup_stratas());
-			static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> POP_TYPES {{
+			static constexpr std::array<std::pair<std::string_view, std::string_view>, 5> POP_TYPES {{
 				{ "farmers", "sprite = 1 color = { 1 2 3 } strata = poor" },
 				{ "craftsmen", "sprite = 2 color = { 1 2 4 } strata = poor unemployment = yes" },
 				{ "clerks", "sprite = 3 color = { 1 2 5 } strata = middle unemployment = yes" },
-				{ "capitalists", "sprite = 4 color = { 1 2 6 } strata = rich" }
+				{ "capitalists", "sprite = 4 color = { 1 2 6 } strata = rich can_build = yes luxury_needs = { steel = 1000 }" },
+				{ "aristocrats", "sprite = 5 color = { 1 2 7 } strata = rich" }
 			}};
 			pops.reserve_pop_types_and_delayed_nodes(POP_TYPES.size());
 			for (auto const& [identifier, text] : POP_TYPES) {
@@ -95,21 +96,26 @@ namespace OpenVic::testing {
 				game_rules_manager, goods, pops, production_type_parser
 			));
 			REQUIRE(definitions->get_economy_manager().get_building_type_manager().load_buildings_file(
-				goods, definitions->get_economy_manager().get_production_type_manager(), modifiers, parse(
-					"fort = { type = fort goods_cost = { iron = 1 } time = 100 visibility = yes onmap = no max_level = 6 "
-					"province = yes fort_level = 1 default_enabled = yes } "
-					"railroad = { type = infrastructure goods_cost = { iron = 1 } time = 100 visibility = yes onmap = no max_level = 6 "
-					"province = yes infrastructure = 0.16 default_enabled = yes } "
-					"naval_base = { type = naval_base goods_cost = { iron = 1 } time = 100 visibility = yes onmap = no max_level = 6 "
-					"province = yes port = yes naval_capacity = 1 default_enabled = yes } "
-					"steel_mill = { type = factory goods_cost = { iron = 100 } time = 100 visibility = yes onmap = no max_level = 99 "
-					"pop_build_factory = yes production_type = steel_factory default_enabled = yes }"
-				)
+				goods, definitions->get_economy_manager().get_production_type_manager(), modifiers,
+				parse(history_texts.emplace_back(fmt::format(
+					"fort = {{ type = fort goods_cost = {{ iron = 1 }} time = 100 visibility = yes onmap = no max_level = 6 "
+					"province = yes fort_level = 1 default_enabled = yes }} "
+					"railroad = {{ type = infrastructure goods_cost = {{ iron = 1 }} time = 100 visibility = yes onmap = no max_level = 6 "
+					"province = yes infrastructure = 0.16 default_enabled = yes {} }} "
+					"naval_base = {{ type = naval_base goods_cost = {{ iron = 1 }} time = 100 visibility = yes onmap = no max_level = 6 "
+					"province = yes port = yes naval_capacity = 1 default_enabled = yes }} "
+					"steel_mill = {{ type = factory goods_cost = {{ iron = 100 }} time = 100 visibility = yes onmap = no max_level = 99 "
+					"pop_build_factory = yes production_type = steel_factory default_enabled = yes }}",
+					// Makes it depend on the rules of the ruling party, which only exists with history
+					has_history ? "pop_build_factory = yes" : ""
+				)))
 			));
 			REQUIRE(definitions->get_politics_manager().get_issue_manager().load_issues_file(
 				modifiers, parse("party_issues = { economic_policy = { planned_economy = { rules = { build_factory = yes "
-				"expand_factory = yes open_factory = yes destroy_factory = yes can_subsidise = yes factory_priority = yes } } "
-				"laissez_faire = { rules = { build_factory = no } } } } political_reforms = { voting = { none = { } } }")
+				"build_railway = yes expand_factory = yes open_factory = yes "
+				"destroy_factory = yes can_subsidise = yes factory_priority = yes } } "
+				"laissez_faire = { rules = { build_factory = no pop_build_factory = yes pop_expand_factory = yes } } } } "
+				"political_reforms = { voting = { none = { } } }")
 			));
 			REQUIRE(definitions->get_politics_manager().get_government_type_manager().load_government_types_file(
 				ideologies, parse("monarchy = { liberal = yes appoint_ruling_party = yes flagType = monarchy }")
@@ -125,7 +131,7 @@ namespace OpenVic::testing {
 		};
 
 		World(std::optional<history_t> const& history = std::nullopt) {
-			load_definitions();
+			load_definitions(history.has_value());
 
 			TechnologyManager& technologies = definitions->get_research_manager().get_technology_manager();
 			for (std::string_view folder : { "army_tech"sv, "culture_tech"sv, "industry_tech"sv }) {

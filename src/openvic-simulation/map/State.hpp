@@ -12,6 +12,7 @@
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/core/portable/ForwardableSpan.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
+#include "openvic-simulation/economy/ProjectSponsor.hpp"
 #include "openvic-simulation/economy/production/FactoryProducer.hpp"
 #include "openvic-simulation/population/PopsAggregate.hpp"
 #include "openvic-simulation/types/ColonyStatus.hpp"
@@ -107,13 +108,24 @@ namespace OpenVic {
 		[[nodiscard]] FactoryProducer const* get_factory(BuildingType const& building_type) const;
 
 		// These check everything except for the costs
-		[[nodiscard]] bool can_build_factory(BuildingType const& building_type, CountryInstance const& actor) const;
-		[[nodiscard]] bool can_expand_factory(BuildingType const& building_type, CountryInstance const& actor) const;
+		[[nodiscard]] bool can_build_factory(
+			BuildingType const& building_type, CountryInstance const& actor,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
+		) const;
+		[[nodiscard]] bool can_expand_factory(
+			BuildingType const& building_type, CountryInstance const& actor,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
+		) const;
+		// Capitalists have to bring the money to the treasury before calling these two.
 		// Pays for the first supplies of the factory straight away, the building materials are gathered over time
 		bool build_factory(
-			BuildingType const& building_type, CountryInstance& actor, MarketInstance const& market_instance, Date today
+			BuildingType const& building_type, CountryInstance& actor, MarketInstance const& market_instance, Date today,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
 		);
-		bool expand_factory(BuildingType const& building_type, CountryInstance& actor);
+		bool expand_factory(
+			BuildingType const& building_type, CountryInstance& actor,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
+		);
 		bool set_factory_closed(BuildingType const& building_type, CountryInstance const& actor, bool closed);
 		bool set_factory_subsidised(BuildingType const& building_type, CountryInstance const& actor, bool subsidised);
 		bool set_factory_hiring_priority(BuildingType const& building_type, CountryInstance const& actor, uint8_t priority);

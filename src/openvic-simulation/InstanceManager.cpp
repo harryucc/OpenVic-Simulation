@@ -3,7 +3,9 @@
 #include "openvic-simulation/DefinitionManager.hpp"
 #include "openvic-simulation/console/ConsoleInstance.hpp"
 #include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
+#include "openvic-simulation/economy/PrivateInvestment.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
+#include "openvic-simulation/population/SocialMobility.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
 
 using namespace OpenVic;
@@ -249,6 +251,16 @@ void InstanceManager::run_tick_work() {
 	const tick_clock_t::time_point ai_start = tick_clock_t::now();
 	country_ai_manager.tick(today);
 	const tick_clock_t::time_point ai_done = tick_clock_t::now();
+
+	// These change pops, so everything that is calculated from pops has to be updated afterwards
+	tick_private_investment(
+		country_instance_manager,
+		definition_manager.get_economy_manager().get_building_type_manager(),
+		market_instance,
+		definition_manager.get_modifier_manager().get_modifier_effect_cache(),
+		today
+	);
+	tick_social_mobility(map_instance, definition_manager.get_pop_manager(), pop_deps, today);
 
 	calculate_gamestate();
 

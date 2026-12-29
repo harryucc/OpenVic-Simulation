@@ -390,6 +390,25 @@ bool CountryInstance::may_build_in(const BuildingRestrictionCategory restriction
 	OpenVic::unreachable();
 }
 
+bool CountryInstance::may_capitalists_build_in(
+	const BuildingRestrictionCategory restriction_category, ProvinceInstance const& location
+) const {
+	// TODO - foreign investment
+	if (location.get_owner() != this) {
+		return false;
+	}
+	switch (restriction_category) {
+		case BuildingRestrictionCategory::UNRESTRICTED:
+			return false; // Forts and naval bases don't make any money
+		case BuildingRestrictionCategory::INFRASTRUCTURE:
+			// There is no separate rule for this, only planned economies don't let capitalists build anything
+		case BuildingRestrictionCategory::FACTORY:
+			return rule_set.pop_may_build_factory_domestically();
+	}
+
+	OpenVic::unreachable();
+}
+
 CountryRelationManager::relation_value_type CountryInstance::get_relations_with(CountryInstance const& country) const {
 	return country_relations_manager.get_country_relation(this, &country);
 }

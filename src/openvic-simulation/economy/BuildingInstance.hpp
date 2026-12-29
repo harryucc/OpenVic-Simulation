@@ -4,6 +4,7 @@
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
 #include "openvic-simulation/economy/ConstructionProject.hpp"
+#include "openvic-simulation/economy/ProjectSponsor.hpp"
 #include "openvic-simulation/types/HasIdentifier.hpp"
 
 namespace OpenVic {
@@ -23,6 +24,8 @@ namespace OpenVic {
 		Date PROPERTY(end_date);
 		fixed_point_t PROPERTY(expansion_progress);
 		ConstructionProject PROPERTY(construction_project);
+		// Of the current expansion, or the last one if there is none
+		project_sponsor_t PROPERTY(sponsor, project_sponsor_t::GOVERNMENT);
 
 		bool _can_expand() const;
 
@@ -39,10 +42,11 @@ namespace OpenVic {
 		bool expand(
 			ModifierEffectCache const& modifier_effect_cache,
 			CountryInstance& actor,
-			ProvinceInstance const& location
+			ProvinceInstance const& location,
+			project_sponsor_t new_sponsor = project_sponsor_t::GOVERNMENT
 		);
 		// Pays and starts gathering, without checking if the building is allowed. Fails if there isn't enough cash.
-		bool start_expansion(CountryInstance& actor);
+		bool start_expansion(CountryInstance& actor, project_sponsor_t new_sponsor = project_sponsor_t::GOVERNMENT);
 		// The goods and money spent on it are lost
 		void cancel_expansion();
 		void update_gamestate(Date today);

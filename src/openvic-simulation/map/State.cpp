@@ -166,32 +166,41 @@ FactoryProducer const* State::get_factory(BuildingType const& building_type) con
 	return const_cast<State*>(this)->get_factory(building_type);
 }
 
-bool State::can_build_factory(BuildingType const& building_type, CountryInstance const& actor) const {
+bool State::can_build_factory(
+	BuildingType const& building_type, CountryInstance const& actor, const project_sponsor_t sponsor
+) const {
 	// TODO - foreign investment
 	return building_type.production_type != nullptr
 		&& get_owner() == &actor
 		&& !is_colonial_state()
 		&& factories.size() < MAX_FACTORY_COUNT
 		&& get_factory(building_type) == nullptr
-		&& actor.get_rule_set().may_build_factory_domestically()
+		&& (sponsor == project_sponsor_t::CAPITALISTS
+			? building_type.is_pop_build_factory && actor.get_rule_set().pop_may_build_factory_domestically()
+			: actor.get_rule_set().may_build_factory_domestically())
 		&& actor.is_building_type_unlocked(building_type)
 		&& building_type.production_type->is_valid_for_factory_in(*this);
 }
 
-bool State::can_expand_factory(BuildingType const& building_type, CountryInstance const& actor) const {
+bool State::can_expand_factory(
+	BuildingType const& building_type, CountryInstance const& actor, const project_sponsor_t sponsor
+) const {
 	FactoryProducer const* const factory = get_factory(building_type);
 	return factory != nullptr
 		&& get_owner() == &actor
 		&& factory->is_built()
 		&& factory->building.get_expansion_state() == BuildingInstance::ExpansionState::CanExpand
-		&& actor.get_rule_set().may_expand_factory_domestically()
+		&& (sponsor == project_sponsor_t::CAPITALISTS
+			? actor.get_rule_set().pop_may_expand_factory_domestically()
+			: actor.get_rule_set().may_expand_factory_domestically())
 		&& actor.is_building_type_unlocked(building_type);
 }
 
 bool State::build_factory(
-	BuildingType const& building_type, CountryInstance& actor, MarketInstance const& market_instance, const Date today
+	BuildingType const& building_type, CountryInstance& actor, MarketInstance const& market_instance, const Date today,
+	const project_sponsor_t sponsor
 ) {
-	if (!can_build_factory(building_type, actor)) {
+	if (!can_build_factory(building_type, actor, sponsor)) {
 		return false;
 	}
 
@@ -206,7 +215,7 @@ bool State::build_factory(
 	);
 	// New buildings only know that they can be expanded after an update
 	factory.building.update_gamestate(today);
-	if (!factory.start_construction(actor)) {
+	if (!factory.start_construction(actor, sponsor)) {
 		actor.add_to_cash_stockpile(starting_budget);
 		factories.pop_back();
 		return false;
@@ -214,8 +223,11 @@ bool State::build_factory(
 	return true;
 }
 
-bool State::expand_factory(BuildingType const& building_type, CountryInstance& actor) {
-	return can_expand_factory(building_type, actor) && get_factory(building_type)->start_construction(actor);
+bool State::expand_factory(
+	BuildingType const& building_type, CountryInstance& actor, const project_sponsor_t sponsor
+) {
+	return can_expand_factory(building_type, actor, sponsor)
+		&& get_factory(building_type)->start_construction(actor, sponsor);
 }
 
 bool State::set_factory_closed(BuildingType const& building_type, CountryInstance const& actor, const bool closed) {

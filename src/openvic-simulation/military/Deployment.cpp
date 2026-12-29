@@ -23,6 +23,10 @@ UnitDeploymentGroup<Branch>::UnitDeploymentGroup(
 	std::optional<size_t> new_leader_index
 ) : name { new_name }, location { new_location }, units { std::move(new_units) }, leader_index { new_leader_index } {}
 
+// Used outside of this file too, where the definition above isn't visible
+template struct OpenVic::UnitDeploymentGroup<unit_branch_t::LAND>;
+template struct OpenVic::UnitDeploymentGroup<unit_branch_t::NAVAL>;
+
 Deployment::Deployment(
 	std::string_view new_path, memory::vector<ArmyDeployment>&& new_armies, memory::vector<NavyDeployment>&& new_navies,
 	memory::vector<LeaderBase>&& new_leaders

@@ -10,6 +10,7 @@
 #include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
 #include "openvic-simulation/economy/BuildingRestrictionCategory.hpp"
+#include "openvic-simulation/economy/ProjectSponsor.hpp"
 #include "openvic-simulation/types/HasIndex.hpp"
 #include "openvic-simulation/types/IdentifierRegistry.hpp"
 #include "openvic-simulation/types/TypedIndices.hpp"
@@ -105,7 +106,8 @@ namespace OpenVic {
 			ModifierEffectCache const& modifier_effect_cache,
 			const building_level_t desired_level,
 			CountryInstance const& actor,
-			ProvinceInstance const& location
+			ProvinceInstance const& location,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
 		) const;
 		[[nodiscard]] bool can_be_built_in(ProvinceDefinition const& location) const;
 

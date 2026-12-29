@@ -130,7 +130,7 @@ namespace OpenVic {
 		// Returns all of the money
 		[[nodiscard]] fixed_point_t take_budget();
 
-		bool start_construction(CountryInstance& actor);
+		bool start_construction(CountryInstance& actor, project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT);
 		// Has to be called before the factory is destroyed
 		void cancel_construction();
 

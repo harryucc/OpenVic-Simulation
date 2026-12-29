@@ -63,7 +63,8 @@ bool BuildingType::can_be_built_in(
 	ModifierEffectCache const& modifier_effect_cache,
 	const building_level_t desired_level,
 	CountryInstance const& actor,
-	ProvinceInstance const& location
+	ProvinceInstance const& location,
+	const project_sponsor_t sponsor
 ) const {
 	OV_ERR_FAIL_COND_V_MSG(
 		!is_in_province,
@@ -83,7 +84,10 @@ bool BuildingType::can_be_built_in(
 		return false;
 	}
 
-	if (!actor.may_build_in(restriction_category, location)) {
+	if (!(sponsor == project_sponsor_t::CAPITALISTS
+		? actor.may_capitalists_build_in(restriction_category, location)
+		: actor.may_build_in(restriction_category, location)
+	)) {
 		return false;
 	}
 
