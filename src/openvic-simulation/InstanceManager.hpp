@@ -7,6 +7,7 @@
 
 #include <function2/function2.hpp>
 
+#include "openvic-simulation/ai/CountryAI.hpp"
 #include "openvic-simulation/console/ConsoleInstance.hpp"
 #include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/Date.hpp"
@@ -44,6 +45,7 @@ namespace OpenVic {
 
 		CountryRelationManager PROPERTY_REF(country_relation_manager);
 		const GameActionManager game_action_manager;
+		CountryAIManager country_ai_manager;
 		GameRulesManager const& game_rules_manager;
 		GoodInstanceManager PROPERTY_REF(good_instance_manager);
 		MarketInstance PROPERTY_REF(market_instance);
@@ -88,7 +90,7 @@ namespace OpenVic {
 
 		using tick_clock_t = std::chrono::steady_clock;
 		struct tick_durations_t {
-			tick_clock_t::duration countries {}, provinces {}, market {}, gamestate {};
+			tick_clock_t::duration countries {}, provinces {}, market {}, ai {}, gamestate {};
 		} tick_durations;
 
 		void run_tick_work();

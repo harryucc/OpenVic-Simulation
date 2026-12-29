@@ -5,6 +5,7 @@
 
 #include <fmt/base.h>
 
+#include "openvic-simulation/ai/CountryAI.hpp"
 #include "openvic-simulation/core/memory/SmartPtr.hpp"
 #include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/Date.hpp"
@@ -129,6 +130,7 @@ namespace OpenVic {
 		colour_t PROPERTY(colour); // Cached to avoid searching government overrides for every province
 		ProvinceInstance* PROPERTY_PTR(capital, nullptr);
 		bool PROPERTY_RW_CUSTOM_NAME(ai, is_ai, set_ai, true);
+		CountryAIState PROPERTY_REF(ai_state);
 		bool PROPERTY_CUSTOM_PREFIX(releasable_vassal, is, true);
 		bool PROPERTY(owns_colonial_province, false);
 		bool PROPERTY(has_unowned_cores, false);

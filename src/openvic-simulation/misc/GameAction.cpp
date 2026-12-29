@@ -38,6 +38,16 @@ bool GameActionManager::VariantVisitor::operator() (set_ai_argument_t const& arg
 	return old_ai != country.is_ai();
 }
 
+bool GameActionManager::VariantVisitor::operator() (set_ai_goal_argument_t const& argument) const {
+	const auto [country_index, new_goal] = argument;
+	CountryInstance& country = instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index);
+
+	CountryAIState& ai_state = country.get_ai_state();
+	const ai_goal_t old_goal = ai_state.goal;
+	ai_state.set_goal(new_goal, instance_manager.get_today());
+	return old_goal != ai_state.goal;
+}
+
 // Production
 bool GameActionManager::VariantVisitor::operator() (expand_province_building_argument_t const& argument) const {
 	const auto [country_index, province_index, province_building_index] = argument;
