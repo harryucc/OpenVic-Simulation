@@ -140,10 +140,11 @@ bool FactoryProducer::start_construction(CountryInstance& actor) {
 
 void FactoryProducer::cancel_construction() {
 	if (construction_payer_nullable != nullptr) {
-		construction_payer_nullable->remove_construction_project(building.get_construction_project());
+		building.cancel_expansion(*construction_payer_nullable);
 		construction_payer_nullable = nullptr;
+	} else {
+		building.cancel_expansion();
 	}
-	building.cancel_expansion();
 }
 
 void FactoryProducer::after_buy(void* actor, BuyResult const& buy_result) {

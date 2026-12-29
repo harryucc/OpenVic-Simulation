@@ -217,6 +217,7 @@ namespace OpenVic {
 		void update_movement(MapInstance const& map_instance, UnitInstanceGroup& group, Date today);
 		void tick_movement(MapInstance& map_instance, UnitInstanceGroup& group, Date today);
 
+		UnitInstanceGroup& create_group(CountryInstance& country, unit_branch_t branch, ProvinceInstance& location);
 		// Creates a group without units where the given group is
 		UnitInstanceGroup& create_group_beside(UnitInstanceGroup const& group);
 		void remove_group(UnitInstanceGroup& group);
@@ -252,6 +253,11 @@ namespace OpenVic {
 		bool merge_groups(CountryInstance const& country, unique_id_t target_id, unique_id_t source_id);
 		// Moves a unit into the group which another unit is in, or into a new group if both are the same unit
 		bool transfer_unit(CountryInstance& country, unique_id_t unit_id, unique_id_t companion_id);
+
+		// Creates a unit in a group of its own. The pop is only for regiments and must already have counted the new one
+		UnitInstanceGroup& add_new_unit(
+			CountryInstance& country, UnitType const& unit_type, ProvinceInstance& location, Pop* pop
+		);
 
 		// For countries which stop existing
 		void disband_all(CountryInstance& country);

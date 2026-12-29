@@ -560,6 +560,7 @@ namespace OpenVic {
 
 		// Goods needed for one level, including the extra cost of a poor administration
 		[[nodiscard]] fixed_point_map_t<GoodDefinition const*> get_construction_goods_cost(BuildingType const& building_type);
+		[[nodiscard]] fixed_point_map_t<GoodDefinition const*> get_unit_goods_cost(UnitType const& unit_type);
 		// At the current market prices
 		[[nodiscard]] fixed_point_t get_market_value(fixed_point_map_t<GoodDefinition const*> const& goods) const;
 		// What all current projects still need, at the current market prices
@@ -567,8 +568,8 @@ namespace OpenVic {
 		// Fails without paying anything if there isn't enough cash
 		[[nodiscard]] bool pay_construction_money(fixed_point_t money);
 		void add_construction_project(ConstructionProject& project);
-		// Has to be called before a project is destroyed
-		void remove_construction_project(ConstructionProject const& project);
+		// Also stops it. Has to be called before a project is moved or destroyed
+		void remove_construction_project(ConstructionProject& project);
 		void add_to_cash_stockpile(fixed_point_t money);
 
 		void change_prestige(fixed_point_t delta);
