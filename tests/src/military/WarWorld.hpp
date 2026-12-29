@@ -11,6 +11,7 @@
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/military/Deployment.hpp"
 #include "openvic-simulation/misc/GameRulesManager.hpp"
+#include "openvic-simulation/population/PopsAggregateDeps.hpp"
 
 #include <snitch/snitch_macros_check.hpp>
 
@@ -22,7 +23,7 @@ namespace OpenVic::testing {
 	//   |       |         border between 1 and 6.
 	//   5 ----- 6
 	//
-	//   7 - 8 are sea, 7 touches 1.
+	//   7 - 8 are sea, 7 touches 1. Every province is a state, except that 2 and 3 are one together.
 	struct WarWorld {
 		GameRulesManager game_rules_manager;
 		GraphicalCultureType graphical_culture { "Generic", graphical_culture_index_t { 0 } };
@@ -46,7 +47,12 @@ namespace OpenVic::testing {
 		void load_definitions() {
 			// Reports the missing defines as errors, but loads those which are there
 			definitions->get_define_manager().load_defines_file(parse(
-				"defines = { military = { LAND_SPEED_MODIFIER = 0.25 NAVAL_SPEED_MODIFIER = 0.25 } }"
+				"defines = { military = { LAND_SPEED_MODIFIER = 0.25 NAVAL_SPEED_MODIFIER = 0.25 "
+				"SIEGE_BRIGADES_MIN = 1 SIEGE_BRIGADES_MAX = 5 SIEGE_BRIGADES_BONUS = 0.5 } "
+				"diplomacy = { PEACE_COST_PRESTIGE = 10 PEACE_COST_DEMAND_STATE = 20 PEACE_COST_ANNEX = 90 "
+				"INFAMY_DEMAND_STATE = 5 INFAMY_ANNEX = 10 BREAKTRUCE_INFAMY_DEMAND_STATE = 3 BREAKTRUCE_PRESTIGE_ANNEX = -7 "
+				"DECLAREWAR_RELATION_ON_ACCEPT = -50 BASE_TRUCE_MONTHS = 60 PRESTIGE_REDUCTION_BASE = 5 "
+				"PRESTIGE_PRESTIGE_BASE = 4 } }"
 			));
 
 			ModifierManager& modifiers = definitions->get_modifier_manager();
@@ -145,6 +151,16 @@ namespace OpenVic::testing {
 			map.lock_province_definitions();
 			REQUIRE(map.set_water_province_list({ "7", "8" }));
 			map.lock_water_provinces();
+			for (auto const& [name, provinces] : std::initializer_list<
+				std::pair<std::string_view, memory::vector<std::string_view>>
+			> { { "west", { "1" } }, { "middle", { "2", "3" } }, { "east", { "4" } }, { "south", { "5" } }, { "hills", { "6" } } }) {
+				memory::vector<std::reference_wrapper<const ProvinceDefinition>> definitions_in_region;
+				for (std::string_view province : provinces) {
+					definitions_in_region.emplace_back(get_province_definition(province));
+				}
+				REQUIRE(map.add_region(name, std::move(definitions_in_region), colour_t::from_integer(1)));
+			}
+			map.lock_regions();
 			REQUIRE(map.load_province_positions(
 				definitions->get_economy_manager().get_building_type_manager(), parse(
 					"1 = { unit = { x = 0 y = 100 } } 2 = { unit = { x = 100 y = 100 } } 3 = { unit = { x = 200 y = 100 } } "
@@ -188,6 +204,18 @@ namespace OpenVic::testing {
 				REQUIRE(get_province(number).set_owner(&get_country(owner)));
 				REQUIRE(get_province(number).set_controller(&get_country(owner)));
 			}
+			PopManager const& pops = definitions->get_pop_manager();
+			const PopsAggregateDeps pops_aggregate_deps {
+				ideology_index_t(definitions->get_politics_manager().get_ideology_manager().get_ideology_count()),
+				party_policy_index_t(definitions->get_politics_manager().get_issue_manager().get_party_policy_count()),
+				pop_type_index_t(pops.get_pop_type_count()),
+				reform_index_t(definitions->get_politics_manager().get_issue_manager().get_reform_count()),
+				strata_index_t(pops.get_strata_count())
+			};
+			REQUIRE(instance->get_map_instance().get_state_manager().generate_states(
+				definitions->get_map_definition(), instance->get_map_instance(), pops_aggregate_deps,
+				pops.get_stratas(), pops.get_pop_types()
+			));
 			REQUIRE(instance->start_game_session());
 		}
 

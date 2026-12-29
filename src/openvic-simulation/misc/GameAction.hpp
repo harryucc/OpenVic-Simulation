@@ -11,6 +11,7 @@
 
 #include "openvic-simulation/ai/AIGoal.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
+#include "openvic-simulation/diplomacy/WarDemand.hpp"
 #include "openvic-simulation/population/PopIdInProvince.hpp"
 #include "openvic-simulation/types/TypedIndices.hpp"
 #include "openvic-simulation/types/UniqueId.hpp"
@@ -101,7 +102,11 @@ X(start_land_unit_recruitment, regiment_type_index_t, province_index_t, pop_id_i
 X(move_unit_group, country_index_t, unique_id_t, province_index_t, bool) \
 X(split_unit_group, country_index_t, unique_id_t) \
 X(merge_unit_groups, country_index_t, unique_id_t, unique_id_t) \
-X(transfer_unit, country_index_t, unique_id_t, unique_id_t)
+X(transfer_unit, country_index_t, unique_id_t, unique_id_t) \
+X(declare_war, country_index_t, country_index_t, war_demand_t, province_index_t) \
+X(add_war_goal, country_index_t, unique_id_t, country_index_t, war_demand_t, province_index_t) \
+X(offer_peace, country_index_t, unique_id_t, country_index_t, peace_terms_t) \
+X(answer_peace_offer, country_index_t, unique_id_t, country_index_t, bool)
 // <--- ADD NEW GAME ACTIONS HERE (copy/edit an X(...) line)
 
 //the argument type alias for each game action

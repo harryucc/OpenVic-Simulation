@@ -14,6 +14,7 @@
 #include "openvic-simulation/country/CountryInstanceDeps.hpp"
 #include "openvic-simulation/country/CountryInstanceManager.hpp"
 #include "openvic-simulation/diplomacy/CountryRelation.hpp"
+#include "openvic-simulation/diplomacy/War.hpp"
 #include "openvic-simulation/economy/GoodInstance.hpp"
 #include "openvic-simulation/economy/production/ArtisanalProducerDeps.hpp"
 #include "openvic-simulation/economy/production/ResourceGatheringOperationDeps.hpp"
@@ -46,6 +47,7 @@ namespace OpenVic {
 		CountryRelationManager PROPERTY_REF(country_relation_manager);
 		const GameActionManager game_action_manager;
 		CountryAIManager country_ai_manager;
+		WarManager PROPERTY_REF(war_manager);
 		GameRulesManager const& game_rules_manager;
 		GoodInstanceManager PROPERTY_REF(good_instance_manager);
 		MarketInstance PROPERTY_REF(market_instance);

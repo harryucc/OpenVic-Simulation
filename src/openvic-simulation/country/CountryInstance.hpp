@@ -354,8 +354,10 @@ namespace OpenVic {
 		fixed_point_t PROPERTY(diplomatic_points);
 		// The last time this country lost a war, i.e. accepted a peace offer sent from their offer tab or the enemy's demand
 		// tab, even white peace. Used for the "has_recently_lost_war" condition (true if the date is less than 5 years ago).
-		Date PROPERTY(last_war_loss_date);
+		Date PROPERTY_RW(last_war_loss_date);
 		vector_ordered_set<std::reference_wrapper<const CountryInstance>> PROPERTY(war_enemies);
+		// Countries on the same side of a war as this one
+		vector_ordered_set<std::reference_wrapper<const CountryInstance>> PROPERTY(war_allies);
 		OV_STATE_PROPERTY(CountryInstance const*, sphere_owner, nullptr);
 		// TODO - colonial power, current wars
 
@@ -480,6 +482,10 @@ namespace OpenVic {
 		// Low-level setter function, should not be used to declare or join wars
 		// Should generally be the basis for higher-level war functions
 		void set_at_war_with(CountryInstance& country, bool at_war = true);
+		bool is_war_ally_of(CountryInstance const& country) const;
+		void add_war_ally(CountryInstance const& country);
+		// Forgets all enemies and allies in wars, only WarManager should call this
+		void clear_wars();
 
 		// Single-sided diplomacy functions
 
@@ -564,6 +570,10 @@ namespace OpenVic {
 		// Has to be called before a project is destroyed
 		void remove_construction_project(ConstructionProject const& project);
 		void add_to_cash_stockpile(fixed_point_t money);
+
+		void change_prestige(fixed_point_t delta);
+		// Infamy can't go below 0
+		void change_infamy(fixed_point_t delta);
 
 		// Adds delta to the current war exhaustion value and clamps it to the range [0, war_exhaustion_max].
 		void change_war_exhaustion(fixed_point_t delta);

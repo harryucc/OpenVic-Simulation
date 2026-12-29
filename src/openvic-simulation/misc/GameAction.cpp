@@ -478,3 +478,50 @@ bool GameActionManager::VariantVisitor::operator() (transfer_unit_argument_t con
 		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index), unit_id, companion_id
 	);
 }
+
+// The province can be any in the demanded state, and is only looked at if the demand is about a state
+static State const* get_demanded_state(InstanceManager& instance_manager, war_demand_t demand, province_index_t province_index) {
+	if (demand != war_demand_t::TAKE_STATE) {
+		return nullptr;
+	}
+	ProvinceInstance const* const province = instance_manager.get_map_instance().get_province_instance_by_index(province_index);
+	return province != nullptr ? province->get_state() : nullptr;
+}
+
+bool GameActionManager::VariantVisitor::operator() (declare_war_argument_t const& argument) const {
+	const auto [country_index, target_index, demand, province_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_war_manager().declare_war(
+		countries.get_country_instance_by_index(country_index), countries.get_country_instance_by_index(target_index),
+		demand, get_demanded_state(instance_manager, demand, province_index)
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (add_war_goal_argument_t const& argument) const {
+	const auto [country_index, war_id, target_index, demand, province_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_war_manager().add_war_goal(
+		war_id, countries.get_country_instance_by_index(country_index),
+		countries.get_country_instance_by_index(target_index), demand,
+		get_demanded_state(instance_manager, demand, province_index)
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (offer_peace_argument_t const& argument) const {
+	const auto [country_index, war_id, receiver_index, terms] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_war_manager().offer_peace(
+		war_id, countries.get_country_instance_by_index(country_index),
+		countries.get_country_instance_by_index(receiver_index), terms
+	);
+}
+
+// The country answers an offer which the sender made
+bool GameActionManager::VariantVisitor::operator() (answer_peace_offer_argument_t const& argument) const {
+	const auto [country_index, war_id, sender_index, accept] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_war_manager().answer_peace_offer(
+		war_id, countries.get_country_instance_by_index(sender_index),
+		countries.get_country_instance_by_index(country_index), accept
+	);
+}

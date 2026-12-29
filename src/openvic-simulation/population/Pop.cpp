@@ -797,3 +797,9 @@ bool Pop::try_recruit_understrength() {
 	++regiment_count;
 	return true;
 }
+
+void Pop::release_regiment() {
+	if (regiment_count > 0) {
+		--regiment_count;
+	}
+}

@@ -253,6 +253,9 @@ namespace OpenVic {
 		// Moves a unit into the group which another unit is in, or into a new group if both are the same unit
 		bool transfer_unit(CountryInstance& country, unique_id_t unit_id, unique_id_t companion_id);
 
+		// For countries which stop existing
+		void disband_all(CountryInstance& country);
+
 		LeaderInstance* get_leader_instance_by_unique_id(unique_id_t unique_id);
 		UnitInstance* get_unit_instance_by_unique_id(unique_id_t unique_id);
 		UnitInstanceGroup* get_unit_instance_group_by_unique_id(unique_id_t unique_id);
