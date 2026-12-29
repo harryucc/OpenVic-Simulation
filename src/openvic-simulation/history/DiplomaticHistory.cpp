@@ -1,5 +1,7 @@
 #include "DiplomaticHistory.hpp"
 
+#include <algorithm>
+
 #include "openvic-simulation/DefinitionManager.hpp"
 #include "openvic-simulation/history/DiplomaticHistory.hpp"
 
@@ -24,13 +26,12 @@ void DiplomaticHistoryManager::lock_diplomatic_history() {
 memory::vector<std::reference_wrapper<const WarHistory>> DiplomaticHistoryManager::get_wars(Date date) const {
 	memory::vector<std::reference_wrapper<const WarHistory>> ret;
 	for (auto const& war : wars) {
-		Date start {};
-		for (auto const& wargoal : war.wargoals) {
-			if (wargoal.date_added < start) {
-				start = wargoal.date_added;
+		const bool has_started = std::any_of(
+			war.wargoals.begin(), war.wargoals.end(), [date](WarHistory::added_wargoal_t const& wargoal) -> bool {
+				return wargoal.date_added <= date;
 			}
-		}
-		if (start >= date) {
+		);
+		if (has_started) {
 			ret.emplace_back(war);
 		}
 	}
