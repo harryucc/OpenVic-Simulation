@@ -5,7 +5,11 @@
 #include <tuple>
 
 #include "openvic-simulation/history/ProvinceHistory.hpp"
+#include "openvic-simulation/economy/BuildingType.hpp"
+#include "openvic-simulation/economy/production/ResourceGatheringOperationDeps.hpp"
+#include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/MapDefinition.hpp"
+#include "openvic-simulation/map/ProvinceInstanceDeps.hpp"
 #include "openvic-simulation/politics/Reform.hpp"
 #include "openvic-simulation/population/PopType.hpp"
 #include "openvic-simulation/population/PopValuesFromProvince.hpp"
@@ -20,6 +24,7 @@ MapInstance::MapInstance(
 	ThreadPool& new_thread_pool
 ) : map_definition { new_map_definition },
 	thread_pool { new_thread_pool },
+	market_instance { province_instance_deps.rgo_deps.market_instance },
 	land_pathing { new_map_definition, *this },
 	sea_pathing { new_map_definition, *this },
 	province_instance_by_definition(
@@ -145,6 +150,35 @@ bool MapInstance::apply_history_to_provinces(
 	return ret;
 }
 
+void MapInstance::apply_history_to_states(
+	ProvinceHistoryManager const& history_manager, const Date date, BuildingTypeManager const& building_type_manager
+) {
+	for (ProvinceInstance& province : get_province_instances()) {
+		State* const state = province.get_state();
+		ProvinceHistoryMap const* const history_map = history_manager.get_province_history(&province.province_definition);
+		if (state == nullptr || history_map == nullptr) {
+			continue;
+		}
+
+		// Later entries replace the level of the same factory, while different provinces add up
+		ordered_map<building_type_index_t, building_level_t> levels;
+		for (auto const& [entry_date, entry] : history_map->get_entries()) {
+			if (entry_date > date) {
+				break;
+			}
+			for (auto const& [building_type_index, level] : entry->get_state_buildings()) {
+				levels[building_type_index] = level;
+			}
+		}
+		for (auto const& [building_type_index, level] : levels) {
+			BuildingType const& building_type = *building_type_manager.get_building_type_by_index(building_type_index);
+			if (level > building_level_t(0) && !state->add_starting_factory(building_type, level, market_instance)) {
+				spdlog::warn_s("Province {} starts with {}, which isn't a factory.", province, building_type);
+			}
+		}
+	}
+}
+
 void MapInstance::update_modifier_sums(const Date today, StaticModifierCache const& static_modifier_cache) {
 	for (ProvinceInstance& province : get_province_instances()) {
 		province.update_modifier_sum(today, static_modifier_cache);
@@ -171,17 +205,18 @@ void MapInstance::update_gamestate(InstanceManager const& instance_manager) {
 
 		total_map_population += province_population;
 	}
-	state_manager.update_gamestate();
+	state_manager.update_gamestate(instance_manager.get_today());
 }
 
 void MapInstance::map_tick() {
 	thread_pool.process_province_ticks();
-	//state tick
 	//after province tick as province tick sets pop employment to 0
-	//state tick will update pop employment via factories
+	//state tick updates pop employment via factories
+	thread_pool.process_state_ticks(state_manager.get_mutable_state_sets(), market_instance);
 }
 
 void MapInstance::initialise_for_new_game(InstanceManager const& instance_manager) {
 	update_gamestate(instance_manager);
 	thread_pool.process_province_initialise_for_new_game();
+	thread_pool.process_state_ticks(state_manager.get_mutable_state_sets(), market_instance);
 }

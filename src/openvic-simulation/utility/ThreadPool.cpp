@@ -12,6 +12,7 @@
 #include "openvic-simulation/economy/GoodInstance.hpp"
 #include "openvic-simulation/economy/trading/GoodMarket.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
+#include "openvic-simulation/map/State.hpp"
 #include "openvic-simulation/types/TypedIndices.hpp"
 
 using namespace OpenVic;
@@ -103,6 +104,18 @@ void ThreadPool::loop_until_cancelled(
 					WorkBundle& work_bundle = *work_bundle_ptr;
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
 						province.update_gamestate(*instance_manager_for_gamestate_update);
+					}
+				}
+				break;
+			case work_t::STATE_TICK:
+				while (WorkBundle* const work_bundle_ptr = take_work_bundle()) {
+					const std::size_t bundle_index = work_bundle_ptr - all_work_bundles.data();
+					const std::size_t begin = state_sets_to_tick.size() * bundle_index / WORK_BUNDLE_COUNT;
+					const std::size_t end = state_sets_to_tick.size() * (bundle_index + 1) / WORK_BUNDLE_COUNT;
+					for (std::size_t i = begin; i < end; ++i) {
+						state_sets_to_tick[i].state_tick(
+							current_date, *market_instance_for_state_ticks, modifier_effect_cache, reusable_vectors[0]
+						);
 					}
 				}
 				break;
@@ -300,6 +313,14 @@ void ThreadPool::process_good_execute_orders() {
 
 void ThreadPool::process_province_ticks() {
 	process_work(work_t::PROVINCE_TICK);
+}
+
+void ThreadPool::process_state_ticks(forwardable_span<StateSet> state_sets, MarketInstance& market_instance) {
+	state_sets_to_tick = state_sets;
+	market_instance_for_state_ticks = &market_instance;
+	process_work(work_t::STATE_TICK);
+	state_sets_to_tick = {};
+	market_instance_for_state_ticks = nullptr;
 }
 
 void ThreadPool::process_province_gamestate_updates(InstanceManager const& instance_manager) {

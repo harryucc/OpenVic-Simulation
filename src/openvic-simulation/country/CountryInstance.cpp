@@ -26,11 +26,13 @@
 #include "openvic-simulation/economy/BuildingType.hpp"
 #include "openvic-simulation/economy/ConstructionProject.hpp"
 #include "openvic-simulation/economy/GoodInstance.hpp"
+#include "openvic-simulation/economy/production/FactoryProducer.hpp"
 #include "openvic-simulation/economy/production/ProductionType.hpp"
 #include "openvic-simulation/economy/trading/MarketInstance.hpp"
 #include "openvic-simulation/history/CountryHistory.hpp"
 #include "openvic-simulation/map/Crime.hpp"
 #include "openvic-simulation/map/MapInstance.hpp"
+#include "openvic-simulation/map/State.hpp"
 #include "openvic-simulation/military/UnitInstanceGroup.hpp"
 #include "openvic-simulation/military/UnitType.hpp"
 #include "openvic-simulation/misc/GameRulesManager.hpp"
@@ -745,7 +747,15 @@ void CountryInstance::set_tariff_rate_slider_value(const fixed_point_t new_value
 
 fixed_point_map_t<GoodDefinition const*> CountryInstance::get_construction_goods_cost(BuildingType const& building_type) {
 	fixed_point_map_t<GoodDefinition const*> goods;
-	return fixed_point_map_mul_add(goods, building_type.goods_cost, corruption_cost_multiplier.get_untracked());
+	fixed_point_t multiplier = corruption_cost_multiplier.get_untracked();
+	if (building_type.production_type != nullptr) {
+		multiplier *= std::max(
+			fixed_point_t::_1 + get_modifier_effect_value(*modifier_effect_cache.get_factory_cost_tech())
+				+ get_modifier_effect_value(*modifier_effect_cache.get_factory_cost_country()),
+			fixed_point_t::_0
+		);
+	}
+	return fixed_point_map_mul_add(goods, building_type.goods_cost, multiplier);
 }
 
 fixed_point_map_t<GoodDefinition const*> CountryInstance::get_unit_goods_cost(UnitType const& unit_type) {
@@ -782,6 +792,27 @@ bool CountryInstance::pay_construction_money(const fixed_point_t money) {
 void CountryInstance::add_construction_project(ConstructionProject& project) {
 	if (std::find(construction_projects.begin(), construction_projects.end(), &project) == construction_projects.end()) {
 		construction_projects.push_back(&project);
+	}
+}
+
+void CountryInstance::add_to_cash_stockpile(const fixed_point_t money) {
+	cash_stockpile += money;
+}
+
+void CountryInstance::pay_factory_subsidies() {
+	factory_subsidies_spending_yesterday = 0;
+	if (!rule_set.may_subsidise_factory_domestically()) {
+		return;
+	}
+	for (State* const state : states) {
+		for (memory::unique_ptr<FactoryProducer> const& factory : state->get_factories()) {
+			const fixed_point_t money = std::min(factory->get_subsidy_needed(), cash_stockpile.load());
+			if (factory->is_subsidised() && money > 0) {
+				factory->add_subsidies(money);
+				cash_stockpile -= money;
+				factory_subsidies_spending_yesterday += money;
+			}
+		}
 	}
 }
 
@@ -1411,7 +1442,7 @@ void CountryInstance::_update_production() {
 		State const& state = *state_ptr;
 		const fixed_point_t state_industrial_power = state.get_industrial_power();
 		if (state_industrial_power != 0) {
-			industrial_power += state_industrial_power;
+			industrial_power_running_total += state_industrial_power;
 			industrial_power_from_states.emplace_back(state, state_industrial_power);
 		}
 	}
@@ -1425,7 +1456,7 @@ void CountryInstance::_update_production() {
 			);
 
 			if (investment_industrial_power != 0) {
-				industrial_power += investment_industrial_power;
+				industrial_power_running_total += investment_industrial_power;
 				industrial_power_from_investments.emplace_back(country, investment_industrial_power);
 			}
 		}
@@ -2484,6 +2515,7 @@ void CountryInstance::country_tick_after_map(const Date today) {
 	const fixed_point_t gold_income_value = country_defines.get_gold_to_cash_rate() * total_gold_production;;
 	gold_income.set(gold_income_value);
 	cash_stockpile += gold_income_value;
+	pay_factory_subsidies();
 	const fixed_point_t yesterdays_balance = cash_stockpile - cash_stockpile_start_of_tick;
 	balance_history.push_back(yesterdays_balance);
 }

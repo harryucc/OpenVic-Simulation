@@ -25,6 +25,8 @@ namespace OpenVic {
 	struct ModifierEffectCache;
 	struct PopsDefines;
 	struct ProductionTypeManager;
+	struct MarketInstance;
+	struct StateSet;
 	struct Strata;
 	
 	//bundle work so they always have the same rng regardless of hardware concurrency
@@ -57,6 +59,7 @@ namespace OpenVic {
 			PROVINCE_INITIALISE_FOR_NEW_GAME,
 			PROVINCE_TICK,
 			PROVINCE_UPDATE_GAMESTATE,
+			STATE_TICK,
 			COUNTRY_TICK_BEFORE_MAP,
 			COUNTRY_TICK_AFTER_MAP
 		};
@@ -73,6 +76,10 @@ namespace OpenVic {
 		Date const& current_date;
 		//only set during process_province_gamestate_updates
 		InstanceManager const* instance_manager_for_gamestate_update = nullptr;
+
+		//only set during process_state_ticks, as states are created after the thread pool
+		forwardable_span<StateSet> state_sets_to_tick;
+		MarketInstance* market_instance_for_state_ticks = nullptr;
 
 		void loop_until_cancelled(
 			work_t& work_type,
@@ -108,6 +115,7 @@ namespace OpenVic {
 
 		void process_good_execute_orders();
 		void process_province_ticks();
+		void process_state_ticks(forwardable_span<StateSet> state_sets, MarketInstance& market_instance);
 		void process_province_gamestate_updates(InstanceManager const& instance_manager);
 		void process_province_initialise_for_new_game();
 		void process_country_ticks_before_map();

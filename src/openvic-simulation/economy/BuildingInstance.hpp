@@ -41,8 +41,12 @@ namespace OpenVic {
 			CountryInstance& actor,
 			ProvinceInstance const& location
 		);
+		// Pays and starts gathering, without checking if the building is allowed. Fails if there isn't enough cash.
+		bool start_expansion(CountryInstance& actor);
 		// The goods and money spent on it are lost
 		void cancel_expansion();
+		// Also makes the country which pays for it forget the project, so the building can be destroyed straight away
+		void cancel_expansion(CountryInstance& payer);
 		void update_gamestate(Date today);
 		void tick(Date today);
 		void set_level(const building_level_t new_level);
