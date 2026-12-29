@@ -172,6 +172,7 @@ namespace OpenVic {
 		ValueHistory<fixed_point_t> PROPERTY(balance_history);
 		OV_STATE_PROPERTY(fixed_point_t, gold_income);
 		atomic_fixed_point_t PROPERTY(cash_stockpile);
+		fixed_point_t PROPERTY(factory_subsidies_spending_yesterday);
 		spin_mutex taxable_income_mutex;
 		OV_IFLATMAP_PROPERTY(PopType, fixed_point_t, taxable_income_by_pop_type);
 		OV_STATE_PROPERTY(fixed_point_t, tax_efficiency);
@@ -568,8 +569,9 @@ namespace OpenVic {
 		// Fails without paying anything if there isn't enough cash
 		[[nodiscard]] bool pay_construction_money(fixed_point_t money);
 		void add_construction_project(ConstructionProject& project);
-		// Also stops it. Only needed for projects which don't stay at the same address until the next day
+		// Also stops it. Has to be called before a project is moved or destroyed
 		void remove_construction_project(ConstructionProject& project);
+		void add_to_cash_stockpile(fixed_point_t money);
 
 		void change_prestige(fixed_point_t delta);
 		// Infamy can't go below 0
@@ -691,6 +693,7 @@ namespace OpenVic {
 		}
 
 		void gather_construction_goods();
+		void pay_factory_subsidies();
 
 		static void after_buy(void* actor, BuyResult const& buy_result);
 		//matching GoodMarketSellOrder::callback_t

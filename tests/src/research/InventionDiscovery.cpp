@@ -41,6 +41,7 @@ namespace {
 
 TEST_CASE("Conditions are evaluated against the country", "[research][conditions]") {
 	World world {
+		std::nullopt,
 		"tech = { limit = { army_tech_area_0 = 1 } chance = { base = 1 } } "
 		"no_tech = { limit = { NOT = { army_tech_area_0 = 1 } } chance = { base = 1 } } "
 		"both = { limit = { army_tech_area_0 = 1 culture_tech_area_0 = 1 } chance = { base = 1 } } "
@@ -90,6 +91,7 @@ TEST_CASE("Conditions are evaluated against the country", "[research][conditions
 
 TEST_CASE("Invention chances add up and stay between 0 and 100", "[research][inventions]") {
 	World world {
+		std::nullopt,
 		"helped = { limit = { } chance = { base = 2 modifier = { factor = 3 civilized = yes } "
 		"modifier = { factor = 50 civilized = no } } } "
 		"hindered = { limit = { } chance = { base = 2 modifier = { factor = -5 civilized = yes } } } "
@@ -106,6 +108,7 @@ TEST_CASE("Invention chances add up and stay between 0 and 100", "[research][inv
 
 TEST_CASE("Countries discover inventions once they are possible", "[research][inventions]") {
 	World world {
+		std::nullopt,
 		"sure = { limit = { army_tech_area_0 = 1 } chance = { base = 100 } } "
 		"likely = { limit = { } chance = { base = 50 } } "
 		"impossible = { limit = { } chance = { base = 0 } } "

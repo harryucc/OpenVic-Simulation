@@ -1,9 +1,12 @@
 #include "GameAction.hpp"
 
+#include <algorithm>
+
 #include "openvic-simulation/core/Typedefs.hpp"
 #include "openvic-simulation/DefinitionManager.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
+#include "openvic-simulation/map/State.hpp"
 
 using namespace OpenVic;
 
@@ -77,6 +80,97 @@ bool GameActionManager::VariantVisitor::operator() (expand_province_building_arg
 		instance_manager.definition_manager.get_modifier_manager().get_modifier_effect_cache(),
 		province_building_index,
 		country
+	);
+}
+
+// Factories, any province of the state can be given
+static State* get_state_of_province(InstanceManager& instance_manager, const province_index_t province_index) {
+	ProvinceInstance* const province = instance_manager.get_map_instance().get_province_instance_by_index(province_index);
+	return province != nullptr ? province->get_state() : nullptr;
+}
+
+template<typename Callback>
+static bool execute_factory_action(
+	InstanceManager& instance_manager,
+	const country_index_t country_index,
+	const province_index_t province_index,
+	const building_type_index_t building_type_index,
+	Callback&& callback
+) {
+	State* const state = get_state_of_province(instance_manager, province_index);
+	BuildingType const* const building_type = instance_manager.definition_manager.get_economy_manager()
+		.get_building_type_manager().get_building_type_by_index(building_type_index);
+	if (OV_unlikely(state == nullptr || building_type == nullptr)) {
+		spdlog::error_s("Factory action with invalid province {} or building type {}", province_index, building_type_index);
+		return false;
+	}
+	return callback(
+		*state, *building_type, instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index)
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (build_factory_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[this](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.build_factory(
+				building_type, country, instance_manager.get_market_instance(), instance_manager.get_today()
+			);
+		}
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (expand_factory_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.expand_factory(building_type, country);
+		}
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (destroy_factory_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.destroy_factory(building_type, country);
+		}
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (set_factory_closed_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index, closed] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[closed = closed](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.set_factory_closed(building_type, country, closed);
+		}
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (set_factory_subsidised_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index, subsidised] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[subsidised = subsidised](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.set_factory_subsidised(building_type, country, subsidised);
+		}
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (set_factory_priority_argument_t const& argument) const {
+	const auto [country_index, province_index, building_type_index, priority] = argument;
+	return execute_factory_action(
+		instance_manager, country_index, province_index, building_type_index,
+		[priority = priority](State& state, BuildingType const& building_type, CountryInstance& country) -> bool {
+			return state.set_factory_hiring_priority(
+				building_type, country,
+				static_cast<uint8_t>(std::clamp<int64_t>(priority, 0, FactoryProducer::MAX_HIRING_PRIORITY))
+			);
+		}
 	);
 }
 

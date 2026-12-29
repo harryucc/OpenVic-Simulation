@@ -3,13 +3,17 @@
 #include <algorithm>
 
 #include "openvic-simulation/core/memory/Vector.hpp"
+#include "openvic-simulation/core/object/FixedPoint/Math.hpp"
 #include "openvic-simulation/core/random/RandomGenerator.hpp"
 #include "openvic-simulation/core/random/WeightedSampling.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/DefinitionManager.hpp"
+#include "openvic-simulation/economy/BuildingType.hpp"
+#include "openvic-simulation/economy/production/ProductionType.hpp"
 #include "openvic-simulation/economy/trading/MarketInstance.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
+#include "openvic-simulation/map/State.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
 #include "openvic-simulation/scripts/ConditionEvaluator.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
@@ -294,6 +298,11 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 		.daily_spending = country.projected_spending.get_untracked()
 	}, country.get_outstanding_construction_cost());
 
+	const bool wants_factories = state.goal == ai_goal_t::INDUSTRY || state.goal == ai_goal_t::BALANCED;
+	if (wants_factories && try_build_factory(country, spare_cash)) {
+		return;
+	}
+
 	MarketInstance const& market_instance = instance_manager.get_market_instance();
 	const auto can_afford = [&country, &market_instance, spare_cash](BuildingInstance const& building) -> bool {
 		const fixed_point_map_t<GoodDefinition const*> goods = country.get_construction_goods_cost(building.building_type);
@@ -354,6 +363,119 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 	game_action_manager.execute_game_action(expand_province_building_argument_t {
 		country.index, best_province->index, best_building_type->province_building_index.value()
 	});
+}
+
+bool CountryAIManager::try_build_factory(CountryInstance& country, const fixed_point_t spare_cash) const {
+	// Victoria 2's factories make a loss on many goods, a new one has to be worth the wait
+	static constexpr fixed_point_t MIN_PROFIT_MARGIN = percent(20);
+	static constexpr fixed_point_t MIN_EMPLOYMENT_TO_EXPAND = percent(90);
+
+	RuleSet const& rule_set = country.get_rule_set();
+	const bool may_build = rule_set.may_build_factory_domestically();
+	const bool may_expand = rule_set.may_expand_factory_domestically();
+	if (!may_build && !may_expand) {
+		return false;
+	}
+
+	MarketInstance const& market_instance = instance_manager.get_market_instance();
+	const auto are_goods_available = [&market_instance](fixed_point_map_t<GoodDefinition const*> const& goods) -> bool {
+		return std::all_of(goods.begin(), goods.end(), [&market_instance](auto const& good_and_quantity) -> bool {
+			return market_instance.get_is_available(good_and_quantity.first->index);
+		});
+	};
+
+	// The factories which the country could build somewhere, as looking at all of them in every state takes longer
+	struct candidate_t {
+		BuildingType const& building_type;
+		fixed_point_t profit_margin;
+		bool can_afford_new, can_afford_expansion;
+	};
+	memory::vector<candidate_t> candidates;
+	for (
+		BuildingType const& building_type :
+		instance_manager.definition_manager.get_economy_manager().get_building_type_manager().get_building_types()
+	) {
+		if (building_type.production_type == nullptr || !country.is_building_type_unlocked(building_type)) {
+			continue;
+		}
+		ProductionType const& production_type = *building_type.production_type;
+		if (!are_goods_available(building_type.goods_cost) || !are_goods_available(production_type.input_goods)) {
+			continue;
+		}
+		const fixed_point_t profit_margin = FactoryProducer::estimate_profit_margin(production_type, market_instance);
+		const fixed_point_t cost = country.get_market_value(country.get_construction_goods_cost(building_type));
+		if (profit_margin >= MIN_PROFIT_MARGIN && cost <= spare_cash) {
+			candidates.push_back({
+				building_type, profit_margin,
+				cost + FactoryProducer::calculate_starting_budget(production_type, market_instance) <= spare_cash, true
+			});
+		}
+	}
+	if (candidates.empty()) {
+		return false;
+	}
+
+	State const* best_state = nullptr;
+	BuildingType const* best_building_type = nullptr;
+	bool is_best_expansion = false;
+	fixed_point_t best_score = 0;
+	size_t ongoing_count = 0;
+
+	for (State const* const state : country.get_states()) {
+		if (state->is_colonial_state()) {
+			continue;
+		}
+		for (memory::unique_ptr<FactoryProducer> const& factory : state->get_factories()) {
+			ongoing_count += factory->building.is_expansion_in_progress();
+		}
+
+		for (candidate_t const& candidate : candidates) {
+			ProductionType const& production_type = *candidate.building_type.production_type;
+			// There is no point in building a factory which would stay empty, or only take workers from another one
+			int64_t unemployed_count = 0;
+			for (Job const& job : production_type.get_jobs()) {
+				unemployed_count += type_safe::get(state->get_unemployed_pops_by_type()[job.pop_type_index]);
+			}
+			const fixed_point_t expected_employment = std::min(
+				fp::from_fraction(
+					unemployed_count, static_cast<int64_t>(type_safe::get(production_type.base_workforce_size))
+				),
+				fixed_point_t::_1
+			);
+			if (expected_employment < fixed_point_t::_0_50) {
+				continue;
+			}
+
+			FactoryProducer const* const factory = state->get_factory(candidate.building_type);
+			const bool is_possible = factory != nullptr
+				? candidate.can_afford_expansion && state->can_expand_factory(candidate.building_type, country)
+					&& factory->get_average_profit() > 0
+					&& fp::from_fraction(factory->get_total_employee_count(), factory->get_max_employee_count())
+						>= MIN_EMPLOYMENT_TO_EXPAND
+				: candidate.can_afford_new && state->can_build_factory(candidate.building_type, country);
+			const fixed_point_t score = std::min(candidate.profit_margin, fixed_point_t(10)) * expected_employment;
+			if (is_possible && score > best_score) {
+				best_score = score;
+				best_state = state;
+				best_building_type = &candidate.building_type;
+				is_best_expansion = factory != nullptr;
+			}
+		}
+	}
+
+	const size_t max_ongoing_count = 1 + country.get_states().size() / 5;
+	if (best_state == nullptr || ongoing_count >= max_ongoing_count) {
+		return false;
+	}
+
+	const province_index_t province_index = best_state->get_capital()->index;
+	return is_best_expansion
+		? game_action_manager.execute_game_action(
+			expand_factory_argument_t { country.index, province_index, best_building_type->index }
+		)
+		: game_action_manager.execute_game_action(
+			build_factory_argument_t { country.index, province_index, best_building_type->index }
+		);
 }
 
 void CountryAIManager::update_leaders(CountryInstance& country) const {
