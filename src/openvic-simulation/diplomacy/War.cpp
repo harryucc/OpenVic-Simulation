@@ -427,7 +427,8 @@ void WarManager::update_relationships() {
 
 void WarManager::update_score(War& war) {
 	war.score = std::clamp<fixed_point_t>(
-		get_occupied_percentage(war.defenders, war.attackers) - get_occupied_percentage(war.attackers, war.defenders),
+		get_occupied_percentage(war.defenders, war.attackers) - get_occupied_percentage(war.attackers, war.defenders)
+			+ war.battle_score,
 		-MAX_SCORE, MAX_SCORE
 	);
 }
@@ -435,6 +436,19 @@ void WarManager::update_score(War& war) {
 void WarManager::update_scores() {
 	for (War& war : wars) {
 		update_score(war);
+	}
+}
+
+void WarManager::add_battle_score(
+	CountryInstance const& winner, CountryInstance const& loser, const fixed_point_t points
+) {
+	const fixed_point_t max_score = diplomacy_defines.get_max_warscore_from_battles();
+	for (War& war : wars) {
+		if (war.is_participant(winner) && contains(war.get_enemies_of(winner), loser)) {
+			war.battle_score = std::clamp(
+				war.battle_score + (war.is_attacker(winner) ? points : -points), -max_score, max_score
+			);
+		}
 	}
 }
 
@@ -569,7 +583,11 @@ fixed_point_t WarManager::get_peace_score(
 		const std::array<std::reference_wrapper<CountryInstance>, 1> owners { const_cast<CountryInstance&>(country) };
 		return get_occupied_percentage(owners, war.get_enemies_of(country));
 	};
-	return get_loss(receiver) - get_loss(sender);
+	fixed_point_t score = get_loss(receiver) - get_loss(sender);
+	if (war.is_leader(sender) || war.is_leader(receiver)) {
+		score += war.is_attacker(sender) ? war.battle_score : -war.battle_score;
+	}
+	return std::clamp<fixed_point_t>(score, -MAX_SCORE, MAX_SCORE);
 }
 
 // Whether the goal is part of a peace in which the winner's side gets what it wants from the loser

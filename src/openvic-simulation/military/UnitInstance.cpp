@@ -1,5 +1,7 @@
 #include "UnitInstance.hpp"
 
+#include <algorithm>
+
 using namespace OpenVic;
 
 UnitInstance::UnitInstance(
@@ -15,6 +17,19 @@ UnitInstance::UnitInstance(
 
 void UnitInstance::set_name(std::string_view new_name) {
 	name = new_name;
+}
+
+void UnitInstance::change_organisation(const fixed_point_t delta) {
+	organisation = std::clamp(organisation + delta, fixed_point_t::_0, max_organisation);
+}
+
+void UnitInstance::change_strength(const fixed_point_t delta) {
+	strength = std::clamp(strength + delta, fixed_point_t::_0, get_max_strength());
+}
+
+void UnitInstance::set_max_organisation(const fixed_point_t new_max_organisation) {
+	max_organisation = std::max(new_max_organisation, fixed_point_t::_0);
+	organisation = std::min(organisation, max_organisation);
 }
 
 UnitInstanceBranched<unit_branch_t::LAND>::UnitInstanceBranched(

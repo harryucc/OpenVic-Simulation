@@ -23,6 +23,7 @@
 #include "openvic-simulation/map/Mapmode.hpp"
 #include "openvic-simulation/map/ProvinceInstanceDeps.hpp"
 #include "openvic-simulation/military/UnitInstanceGroup.hpp"
+#include "openvic-simulation/military/Battle.hpp"
 #include "openvic-simulation/military/UnitRecruitment.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
 #include "openvic-simulation/misc/SimulationClock.hpp"
@@ -67,6 +68,7 @@ namespace OpenVic {
 		CountryInstanceManager PROPERTY_REF(country_instance_manager);
 		UnitInstanceManager PROPERTY_REF(unit_instance_manager);
 		RecruitmentManager PROPERTY_REF(recruitment_manager);
+		BattleManager PROPERTY_REF(battle_manager);
 		PoliticsInstanceManager PROPERTY_REF(politics_instance_manager);
 		/* Near the end so it is freed after other managers that may depend on it,
 		 * e.g. if we want to remove military units from the province they're in when they're destructed. */

@@ -6,6 +6,8 @@
 #include "openvic-simulation/defines/MilitaryDefines.hpp"
 #include "openvic-simulation/map/MapInstance.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
+#include "openvic-simulation/military/Battle.hpp"
+#include "openvic-simulation/modifier/ModifierEffectCache.hpp"
 #include "openvic-simulation/military/Deployment.hpp"
 #include "openvic-simulation/military/LeaderTrait.hpp"
 #include "openvic-simulation/population/Culture.hpp"
@@ -227,8 +229,7 @@ ProvinceInstance const* UnitInstanceGroup::get_movement_destination_province() c
 }
 
 bool UnitInstanceGroup::is_in_combat() const {
-	// TODO - check if in combat
-	return false;
+	return combat_since.has_value();
 }
 
 UnitInstanceGroupBranched<LAND>::UnitInstanceGroupBranched(
@@ -242,8 +243,25 @@ void UnitInstanceGroupBranched<LAND>::update_gamestate() {
 	UnitInstanceGroup::update_gamestate();
 }
 
-void UnitInstanceGroupBranched<LAND>::tick() {
+void UnitInstanceGroupBranched<LAND>::tick(MilitaryDefines const& military_defines) {
 	UnitInstanceGroup::tick();
+
+	if (is_moving()) {
+		dig_in_level = 0;
+		dig_in_time = {};
+	} else if (!is_in_combat() && dig_in_level < get_country().get_dig_in_cap()) {
+		dig_in_time = dig_in_time + Timespan(1);
+		if (dig_in_time >= military_defines.get_dig_in_increase_each_days()) {
+			++dig_in_level;
+			dig_in_time = {};
+		}
+	}
+}
+
+void UnitInstanceGroupBranched<LAND>::lose_dig_in_level() {
+	if (dig_in_level > 0) {
+		--dig_in_level;
+	}
 }
 
 UnitInstanceGroupBranched<NAVAL>::UnitInstanceGroupBranched(
@@ -427,6 +445,7 @@ UnitInstanceManager::UnitInstanceManager(
 ) : culture_manager { new_culture_manager },
 	leader_trait_manager { new_leader_trait_manager },
 	military_defines { new_military_defines },
+	modifier_effect_cache { new_modifier_effect_cache },
 	movement { new_building_type_manager, new_military_defines, new_modifier_effect_cache } {}
 
 bool UnitInstanceManager::generate_deployment(
@@ -461,12 +480,22 @@ void UnitInstanceManager::update_gamestate() {
 
 void UnitInstanceManager::tick(MapInstance& map_instance, Date today) {
 	for (ArmyInstance& army : armies) {
-		army.tick();
+		army.tick(military_defines);
 		tick_movement(map_instance, army, today);
+		recover_organisation(army);
 	}
 	for (NavyInstance& navy : navies) {
 		navy.tick();
 		tick_movement(map_instance, navy, today);
+		recover_organisation(navy);
+	}
+	if (today.is_month_start()) {
+		for (ArmyInstance& army : armies) {
+			reinforce(army);
+		}
+		for (NavyInstance& navy : navies) {
+			reinforce(navy);
+		}
 	}
 }
 
@@ -475,6 +504,75 @@ void UnitInstanceManager::stop_moving(UnitInstanceGroup& group) {
 	group.movement_progress = 0;
 	group.movement_required = 0;
 	group.movement_arrival_date = {};
+	group.retreating = false;
+}
+
+bool UnitInstanceManager::can_take_orders(UnitInstanceGroup const& group) const {
+	return !group.is_in_combat() && !group.is_retreating();
+}
+
+void UnitInstanceManager::recover_organisation(UnitInstanceGroup& group) {
+	if (group.is_in_combat()) {
+		return;
+	}
+	// The original recovers this much a day, up to a limit which depends on the spending. Supplies aren't used yet.
+	const fixed_point_t recovery = group.get_country().get_organisation_regain() / 5;
+	const fixed_point_t spending = group.branch == LAND
+		? group.get_country().get_army_spending_slider_value().get_value_untracked()
+		: group.get_country().get_navy_spending_slider_value().get_value_untracked();
+	const fixed_point_t limit = fixed_point_t::_0_25 + spending * 3 / 4;
+	for (UnitInstance& unit : group.units) {
+		const fixed_point_t missing = unit.get_max_organisation() * limit - unit.get_organisation();
+		if (missing > 0) {
+			unit.change_organisation(std::min(recovery, missing));
+		}
+	}
+}
+
+void UnitInstanceManager::reinforce(UnitInstanceGroup& group) {
+	CountryInstance const& country = group.get_country();
+	const auto set_max_organisation = [&country](UnitInstance& unit, auto const& base_effects, auto const& type_effects) -> void {
+		unit.set_max_organisation((
+			unit.unit_type.default_organisation
+			+ country.get_modifier_effect_value(*base_effects.get_default_organisation())
+			+ country.get_modifier_effect_value(*type_effects.get_default_organisation())
+		) * (unit.unit_type.branch == LAND ? country.get_land_organisation() : country.get_naval_organisation()));
+	};
+
+	if (group.branch == NAVAL) {
+		for (ShipInstance& ship : static_cast<NavyInstance&>(group).get_ship_instances()) {
+			set_max_organisation(
+				ship, modifier_effect_cache.get_navy_base_effects(),
+				modifier_effect_cache.get_ship_type_effects()[ship.get_ship_type().index]
+			);
+		}
+		return;
+	}
+
+	ProvinceInstance const& province = group.get_location();
+	// New men hardly reach armies in enemy land
+	const fixed_point_t location_factor = province.get_controller() != &country ? fixed_point_t::_0_10
+		: province.get_owner() == &country ? fixed_point_t::_2 : fixed_point_t::_1;
+	const fixed_point_t strength = military_defines.get_reinforce_speed() * location_factor
+		* (1 + country.get_modifier_effect_value(*modifier_effect_cache.get_reinforce_rate()))
+		* (1 + country.get_modifier_effect_value(*modifier_effect_cache.get_reinforce_speed()));
+
+	for (RegimentInstance& regiment : static_cast<ArmyInstance&>(group).get_regiment_instances()) {
+		set_max_organisation(
+			regiment, modifier_effect_cache.get_army_base_effects(),
+			modifier_effect_cache.get_regiment_type_effects()[regiment.get_regiment_type().index]
+		);
+		if (group.is_in_combat() || group.is_retreating()) {
+			continue;
+		}
+		// Pops which shrank can't fill all their regiments any more
+		Pop const* const pop = regiment.get_pop();
+		const fixed_point_t share = pop == nullptr || pop->get_regiment_count() <= pop->get_max_supported_regiments()
+			? fixed_point_t::_1
+			: fixed_point_t { static_cast<int32_t>(pop->get_max_supported_regiments()) }
+				/ static_cast<int32_t>(pop->get_regiment_count());
+		regiment.change_strength(std::max(strength * share, fixed_point_t::_0));
+	}
 }
 
 void UnitInstanceManager::update_movement(MapInstance const& map_instance, UnitInstanceGroup& group, Date today) {
@@ -524,6 +622,7 @@ void UnitInstanceManager::tick_movement(MapInstance& map_instance, UnitInstanceG
 		group.movement_progress -= cost;
 		group.path.erase(group.path.begin());
 		group.set_location(next);
+		group.arrival_date = today;
 	}
 
 	update_movement(map_instance, group, today);
@@ -605,30 +704,128 @@ void UnitInstanceManager::remove_group(UnitInstanceGroup& group) {
 	}
 }
 
-void UnitInstanceManager::disband_all(CountryInstance& country) {
-	const auto disband = [this](UnitInstanceGroup& group) -> void {
-		const memory::vector<std::reference_wrapper<UnitInstance>> units = std::move(group.units);
-		group.units.clear();
-		remove_group(group);
-		for (UnitInstance& unit : units) {
-			unit_instance_map.erase(unit.unique_id);
-			if (unit.unit_type.branch == LAND) {
-				RegimentInstance& regiment = static_cast<RegimentInstance&>(unit);
-				if (regiment.get_pop() != nullptr) {
-					regiment.get_pop()->release_regiment();
-				}
-				regiments.erase(regiments.get_iterator(&regiment));
-			} else {
-				ships.erase(ships.get_iterator(static_cast<ShipInstance*>(&unit)));
-			}
+void UnitInstanceManager::delete_unit(UnitInstance& unit) {
+	unit_instance_map.erase(unit.unique_id);
+	if (unit.unit_type.branch == LAND) {
+		RegimentInstance& regiment = static_cast<RegimentInstance&>(unit);
+		if (regiment.get_pop() != nullptr) {
+			regiment.get_pop()->release_regiment();
 		}
-	};
+		regiments.erase(regiments.get_iterator(&regiment));
+	} else {
+		ships.erase(ships.get_iterator(static_cast<ShipInstance*>(&unit)));
+	}
+}
+
+void UnitInstanceManager::disband_group(UnitInstanceGroup& group) {
+	const memory::vector<std::reference_wrapper<UnitInstance>> units = std::move(group.units);
+	group.units.clear();
+	remove_group(group);
+	for (UnitInstance& unit : units) {
+		delete_unit(unit);
+	}
+}
+
+void UnitInstanceManager::disband_all(CountryInstance& country) {
 	while (!country.get_armies().empty()) {
-		disband(country.get_armies().back());
+		disband_group(country.get_armies().back());
 	}
 	while (!country.get_navies().empty()) {
-		disband(country.get_navies().back());
+		disband_group(country.get_navies().back());
 	}
+}
+
+void UnitInstanceManager::enter_combat(UnitInstanceGroup& group, const Date today) {
+	stop_moving(group);
+	group.combat_since = today;
+}
+
+void UnitInstanceManager::leave_combat(UnitInstanceGroup& group) {
+	group.combat_since.reset();
+}
+
+fixed_point_t UnitInstanceManager::kill_soldiers(RegimentInstance& regiment, const fixed_point_t strength) {
+	const fixed_point_t lost = std::min(regiment.get_strength(), strength);
+	if (lost <= 0) {
+		return 0;
+	}
+	regiment.change_strength(-lost);
+
+	Pop* const pop = regiment.get_pop();
+	if (pop != nullptr && regiment.get_max_strength() > 0) {
+		CountryInstance const* const owner = pop->get_location().get_owner();
+		const fixed_point_t protection = 1 + (
+			owner != nullptr
+				? owner->get_modifier_effect_value(*modifier_effect_cache.get_soldier_to_pop_loss()) : fixed_point_t::_0
+		);
+		const fixed_point_t dead = lost / regiment.get_max_strength() * military_defines.get_soldier_to_pop_damage()
+			* military_defines.get_pop_size_per_regiment() / std::max(protection, fixed_point_t::_0_10);
+		pop->lose_soldiers(pop_size_t(dead.round<int32_t>()));
+	}
+	return lost;
+}
+
+bool UnitInstanceManager::remove_weak_units(UnitInstanceGroup& group, const fixed_point_t min_strength) {
+	memory::vector<std::reference_wrapper<UnitInstance>> weak_units;
+	std::erase_if(group.units, [min_strength, &weak_units](UnitInstance& unit) -> bool {
+		if (unit.get_strength() >= min_strength) {
+			return false;
+		}
+		weak_units.emplace_back(unit);
+		return true;
+	});
+	for (UnitInstance& unit : weak_units) {
+		delete_unit(unit);
+	}
+	if (group.empty()) {
+		remove_group(group);
+		return false;
+	}
+	return true;
+}
+
+bool UnitInstanceManager::retreat(MapInstance& map_instance, ArmyInstance& army, const Date today) {
+	CountryInstance const& country = army.get_country();
+	const auto is_safe = [&country](ProvinceInstance const& province) -> bool {
+		CountryInstance const* const controller = province.get_controller();
+		return !province.province_definition.is_water() && controller != nullptr && !country.is_at_war_with(*controller)
+			&& std::none_of(
+				province.get_armies().begin(), province.get_armies().end(), [&country](ArmyInstance const& other) -> bool {
+					return country.is_at_war_with(other.get_country());
+				}
+			);
+	};
+
+	// The number of provinces on the way counts, not how long it takes
+	memory::vector<ProvinceInstance const*> open { &army.get_location() };
+	ordered_map<ProvinceInstance const*, ProvinceInstance const*> previous;
+	previous.emplace(open.front(), nullptr);
+	ProvinceInstance const* destination = nullptr;
+	for (size_t position = 0; position < open.size() && destination == nullptr; ++position) {
+		ProvinceInstance const& province = *open[position];
+		if (position > 0 && is_safe(province)) {
+			destination = &province;
+			break;
+		}
+		for (ProvinceDefinition::adjacency_t const& adjacency : province.province_definition.get_adjacencies()) {
+			ProvinceInstance const* const next = map_instance.get_province_instance_by_index(adjacency.get_to().index);
+			if (!previous.contains(next) && movement.can_step(map_instance, army, province, *next)) {
+				previous.emplace(next, &province);
+				open.push_back(next);
+			}
+		}
+	}
+	if (destination == nullptr) {
+		return false;
+	}
+
+	stop_moving(army);
+	for (ProvinceInstance const* step = destination; step != &army.get_location(); step = previous.at(step)) {
+		army.path.insert(army.path.begin(), *map_instance.get_province_instance_by_index(step->index));
+	}
+	update_movement(map_instance, army, today);
+	army.retreating = army.is_moving();
+	return army.is_moving();
 }
 
 UnitInstanceGroup* UnitInstanceManager::get_group_of(CountryInstance const& country, unique_id_t group_id) {
@@ -656,7 +853,11 @@ bool UnitInstanceManager::move_group(
 	bool append, Date today
 ) {
 	UnitInstanceGroup* const group = get_group_of(country, group_id);
-	if (group == nullptr || movement.get_speed(*group) <= 0) {
+	if (group == nullptr || group->is_retreating() || movement.get_speed(*group) <= 0) {
+		return false;
+	}
+	const bool leaves_battle = group->is_in_combat();
+	if (leaves_battle && (today - *group->combat_since).to_int() < BattleManager::MIN_DAYS_BEFORE_RETREAT) {
 		return false;
 	}
 
@@ -687,12 +888,16 @@ bool UnitInstanceManager::move_group(
 		group->path = std::move(path);
 	}
 	update_movement(map_instance, *group, today);
+	if (leaves_battle) {
+		leave_combat(*group);
+		group->retreating = group->is_moving();
+	}
 	return true;
 }
 
 bool UnitInstanceManager::split_group(CountryInstance const& country, unique_id_t group_id) {
 	UnitInstanceGroup* const group = get_group_of(country, group_id);
-	if (group == nullptr || group->get_unit_count() < 2 || group->is_in_combat()) {
+	if (group == nullptr || group->get_unit_count() < 2 || !can_take_orders(*group)) {
 		return false;
 	}
 
@@ -724,7 +929,7 @@ bool UnitInstanceManager::merge_groups(CountryInstance const& country, unique_id
 	UnitInstanceGroup* const source = get_group_of(country, source_id);
 	if (
 		target == nullptr || source == nullptr || target == source || target->branch != source->branch
-		|| target->location.get() != source->location.get() || target->is_in_combat() || source->is_in_combat()
+		|| target->location.get() != source->location.get() || !can_take_orders(*target) || !can_take_orders(*source)
 	) {
 		return false;
 	}
@@ -759,7 +964,7 @@ bool UnitInstanceManager::transfer_unit(CountryInstance& country, unique_id_t un
 		target = get_group_with_unit(country, companion_id);
 		if (
 			target == nullptr || target == source || target->branch != source->branch
-			|| target->location.get() != source->location.get() || target->is_in_combat()
+			|| target->location.get() != source->location.get() || !can_take_orders(*target)
 		) {
 			return false;
 		}

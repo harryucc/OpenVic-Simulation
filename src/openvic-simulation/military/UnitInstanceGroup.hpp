@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <functional>
 #include <string_view>
 
@@ -46,6 +47,12 @@ namespace OpenVic {
 		fixed_point_t PROPERTY(movement_required);
 		// When the group is expected at the end of its path, unset if not moving
 		Date PROPERTY(movement_arrival_date);
+		// When the group came to its location
+		Date PROPERTY(arrival_date);
+		// Only set while the group is in a battle
+		std::optional<Date> PROPERTY(combat_since);
+		// On the way out of a lost battle. Takes no orders and can't fight until it has arrived.
+		bool PROPERTY_CUSTOM_PREFIX(retreating, is, false);
 
 	protected:
 		UnitInstanceGroup(
@@ -103,6 +110,7 @@ namespace OpenVic {
 	private:
 		NavyInstance* PROPERTY_PTR(transport_navy, nullptr);
 		dig_in_level_t PROPERTY(dig_in_level, 0);
+		Timespan dig_in_time; // Since the last level
 
 		bool PROPERTY_RW_CUSTOM_NAME(exiled, is_exiled, set_is_exiled, false);
 
@@ -116,7 +124,9 @@ namespace OpenVic {
 		UnitInstanceGroupBranched(UnitInstanceGroupBranched&&) = default;
 
 		void update_gamestate();
-		void tick();
+		// Digs in while the army stands still
+		void tick(MilitaryDefines const& military_defines);
+		void lose_dig_in_level();
 
 		// TODO - do these work fine when units is empty?
 		std::span<const std::reference_wrapper<RegimentInstance>> get_regiment_instances() {
@@ -175,6 +185,7 @@ namespace OpenVic {
 		CultureManager const& culture_manager;
 		LeaderTraitManager const& leader_trait_manager;
 		MilitaryDefines const& military_defines;
+		ModifierEffectCache const& modifier_effect_cache;
 		const UnitMovement PROPERTY(movement);
 
 		// TODO - use single counter or separate for leaders vs units vs unit groups? (even separate for branches?)
@@ -221,6 +232,12 @@ namespace OpenVic {
 		// Creates a group without units where the given group is
 		UnitInstanceGroup& create_group_beside(UnitInstanceGroup const& group);
 		void remove_group(UnitInstanceGroup& group);
+		// The unit must not be in a group any more
+		void delete_unit(UnitInstance& unit);
+		bool can_take_orders(UnitInstanceGroup const& group) const;
+		void recover_organisation(UnitInstanceGroup& group);
+		// Every month: new men and what technology does to the maximum organisation
+		void reinforce(UnitInstanceGroup& group);
 		// nullptr if there is no such group or it belongs to another country
 		UnitInstanceGroup* get_group_of(CountryInstance const& country, unique_id_t group_id);
 		UnitInstanceGroup* get_group_with_unit(CountryInstance& country, unique_id_t unit_id);
@@ -261,6 +278,18 @@ namespace OpenVic {
 
 		// For countries which stop existing
 		void disband_all(CountryInstance& country);
+		void disband_group(UnitInstanceGroup& group);
+
+		// For battles
+
+		void enter_combat(UnitInstanceGroup& group, Date today);
+		void leave_combat(UnitInstanceGroup& group);
+		// Also takes the dead from the pop. Returns the strength which was really lost
+		fixed_point_t kill_soldiers(RegimentInstance& regiment, fixed_point_t strength);
+		// Returns whether anything is left of the group, which is removed otherwise
+		bool remove_weak_units(UnitInstanceGroup& group, fixed_point_t min_strength);
+		// Sends the army to the closest friendly province without enemies, returns false if there is none
+		bool retreat(MapInstance& map_instance, ArmyInstance& army, Date today);
 
 		LeaderInstance* get_leader_instance_by_unique_id(unique_id_t unique_id);
 		UnitInstance* get_unit_instance_by_unique_id(unique_id_t unique_id);
