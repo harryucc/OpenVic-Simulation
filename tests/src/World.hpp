@@ -249,7 +249,7 @@ namespace OpenVic::testing {
 				fmt::format("2 = {{ {} }}", history.pops)
 			)), nullptr));
 			province_histories.lock_province_histories(map, false);
-			REQUIRE(map.add_region("region", std::move(provinces), colour_t::from_integer(1)));
+			REQUIRE(map.add_region("test_region", std::move(provinces), colour_t::from_integer(1)));
 		}
 
 		void make_civilised(CountryInstance& country) {
