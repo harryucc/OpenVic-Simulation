@@ -10,6 +10,7 @@
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
+#include "openvic-simulation/scripts/ConditionEvaluator.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
 
 using namespace OpenVic;
@@ -232,6 +233,7 @@ void CountryAIManager::update_research(CountryInstance& country) const {
 		return;
 	}
 
+	const ConditionEvaluator evaluator { instance_manager, condition_scope_t::from_country(country) };
 	memory::vector<Technology const*> technologies;
 	memory::vector<fixed_point_t> weights;
 	fixed_point_t weights_sum = 0;
@@ -242,8 +244,13 @@ void CountryAIManager::update_research(CountryInstance& country) const {
 		if (!country.can_research_tech(technology, today)) {
 			continue;
 		}
+		// Unlikely technologies keep a small chance, so that there is always something to choose
+		ConditionalWeightFactorMul const& ai_chance = technology.get_ai_chance();
+		const fixed_point_t base_weight = ai_chance.get_base() > 0
+			? std::max(evaluator.evaluate_weight(ai_chance), percent(1))
+			: fixed_point_t::_0;
 		const fixed_point_t weight = calculate_ai_technology_weight(
-			state.goal, technology.area.folder.get_identifier(), technology.get_ai_chance().get_base()
+			state.goal, technology.area.folder.get_identifier(), base_weight
 		);
 		technologies.push_back(&technology);
 		weights.push_back(weight);

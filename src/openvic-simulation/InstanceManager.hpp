@@ -27,6 +27,7 @@
 #include "openvic-simulation/politics/PoliticsInstanceManager.hpp"
 #include "openvic-simulation/population/PopDeps.hpp"
 #include "openvic-simulation/population/PopsAggregateDeps.hpp"
+#include "openvic-simulation/research/InventionDiscovery.hpp"
 #include "openvic-simulation/types/FlagStrings.hpp"
 #include "openvic-simulation/utility/ThreadPool.hpp"
 
@@ -46,6 +47,7 @@ namespace OpenVic {
 		CountryRelationManager PROPERTY_REF(country_relation_manager);
 		const GameActionManager game_action_manager;
 		CountryAIManager country_ai_manager;
+		InventionDiscoveryManager invention_discovery_manager;
 		GameRulesManager const& game_rules_manager;
 		GoodInstanceManager PROPERTY_REF(good_instance_manager);
 		MarketInstance PROPERTY_REF(market_instance);
