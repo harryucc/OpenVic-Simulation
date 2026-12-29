@@ -67,6 +67,10 @@ namespace OpenVic {
 		ai_personality_t const& personality, ai_situation_t const& situation, std::uint32_t random_value
 	);
 	fixed_point_t calculate_ai_austerity(fixed_point_t current_austerity, ai_finances_t const& finances);
+	// Cash which can be spent on new construction, 0 if there is nothing to spare
+	fixed_point_t calculate_ai_construction_budget(
+		ai_finances_t const& finances, fixed_point_t outstanding_construction_cost
+	);
 	ai_budget_t calculate_ai_budget(ai_goal_t goal, fixed_point_t austerity, bool is_at_war);
 	fixed_point_t calculate_ai_technology_weight(ai_goal_t goal, std::string_view folder_identifier, fixed_point_t base_weight);
 
@@ -89,8 +93,7 @@ namespace OpenVic {
 	public:
 		CountryAIManager(InstanceManager& new_instance_manager, GameActionManager const& new_game_action_manager);
 
-		// Must run after buildings have ticked and before the gamestate is calculated, as construction dates are only set
-		// by the calculation.
+		// Must run after buildings have ticked, so that finished construction isn't counted as ongoing
 		void tick(Date today);
 	};
 }

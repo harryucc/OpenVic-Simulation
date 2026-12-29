@@ -39,6 +39,7 @@ namespace OpenVic {
 	struct BaseIssue;
 	struct BuildingType;
 	struct BuyResult;
+	struct ConstructionProject;
 	struct CountryDefinition;
 	struct CountryDefines;
 	struct CountryHistoryEntry;
@@ -238,6 +239,9 @@ namespace OpenVic {
 		fixed_point_t get_actual_net_tariffs_balance() const {
 			return actual_tariff_income.load() - actual_import_subsidies_spending.load();
 		}
+
+		// Projects which still need goods, others are removed at the start of the next day
+		memory::vector<ConstructionProject*> SPAN_PROPERTY(construction_projects);
 
 		//TODO actual factory subsidies
 		//projected cost is UI only and lists the different factories
@@ -544,6 +548,16 @@ namespace OpenVic {
 		void set_military_spending_slider_value(const fixed_point_t new_value);
 		void set_tariff_rate_slider_value(const fixed_point_t new_value);
 
+		// Goods needed for one level, including the extra cost of a poor administration
+		[[nodiscard]] fixed_point_map_t<GoodDefinition const*> get_construction_goods_cost(BuildingType const& building_type);
+		// At the current market prices
+		[[nodiscard]] fixed_point_t get_market_value(fixed_point_map_t<GoodDefinition const*> const& goods) const;
+		// What all current projects still need, at the current market prices
+		[[nodiscard]] fixed_point_t get_outstanding_construction_cost() const;
+		// Fails without paying anything if there isn't enough cash
+		[[nodiscard]] bool pay_construction_money(fixed_point_t money);
+		void add_construction_project(ConstructionProject& project);
+
 		// Adds delta to the current war exhaustion value and clamps it to the range [0, war_exhaustion_max].
 		void change_war_exhaustion(fixed_point_t delta);
 
@@ -653,6 +667,8 @@ namespace OpenVic {
 
 			return true;
 		}
+
+		void gather_construction_goods();
 
 		static void after_buy(void* actor, BuyResult const& buy_result);
 		//matching GoodMarketSellOrder::callback_t

@@ -7,6 +7,7 @@
 #include "openvic-simulation/core/random/WeightedSampling.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/DefinitionManager.hpp"
+#include "openvic-simulation/economy/trading/MarketInstance.hpp"
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
@@ -102,6 +103,16 @@ fixed_point_t OpenVic::calculate_ai_austerity(const fixed_point_t current_auster
 		change = -percent(5);
 	}
 	return std::clamp(current_austerity + change, fixed_point_t::_0, fixed_point_t::_1);
+}
+
+fixed_point_t OpenVic::calculate_ai_construction_budget(
+	ai_finances_t const& finances, const fixed_point_t outstanding_construction_cost
+) {
+	static constexpr int32_t DAYS_OF_SPENDING_TO_KEEP = 60;
+
+	return std::max(
+		finances.cash - finances.daily_spending * DAYS_OF_SPENDING_TO_KEEP - outstanding_construction_cost, fixed_point_t::_0
+	);
 }
 
 ai_budget_t OpenVic::calculate_ai_budget(const ai_goal_t goal, const fixed_point_t austerity, const bool is_at_war) {
@@ -270,6 +281,24 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 	DefinitionManager const& definition_manager = instance_manager.definition_manager;
 	ModifierEffectCache const& modifier_effect_cache = definition_manager.get_modifier_manager().get_modifier_effect_cache();
 
+	// Keep enough to run the country for a while, what is left can be spent on something new
+	const fixed_point_t spare_cash = calculate_ai_construction_budget({
+		.cash = country.get_cash_stockpile(),
+		.daily_spending = country.projected_spending.get_untracked()
+	}, country.get_outstanding_construction_cost());
+
+	MarketInstance const& market_instance = instance_manager.get_market_instance();
+	const auto can_afford = [&country, &market_instance, spare_cash](BuildingInstance const& building) -> bool {
+		const fixed_point_map_t<GoodDefinition const*> goods = country.get_construction_goods_cost(building.building_type);
+		for (auto const& [good, quantity] : goods) {
+			if (!market_instance.get_is_available(good->index)) {
+				return false;
+			}
+		}
+		return country.get_market_value(goods)
+			+ building.building_type.get_money_cost(building.get_level() + building_level_t(1)) <= spare_cash;
+	};
+
 	ProvinceInstance* best_province = nullptr;
 	BuildingType const* best_building_type = nullptr;
 	int64_t best_score = -1;
@@ -278,7 +307,7 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 	for (ProvinceInstance* province : country.get_owned_provinces()) {
 		for (BuildingInstance const& building : province->get_buildings()) {
 			using enum BuildingInstance::ExpansionState;
-			if (building.get_expansion_state() == Preparing || building.get_expansion_state() == Expanding) {
+			if (building.is_expansion_in_progress()) {
 				++ongoing_count;
 				continue;
 			}
@@ -289,7 +318,7 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 				: building_type.infrastructure > 0;
 
 			if (
-				!is_wanted || building.get_expansion_state() != CanExpand || !building_type.can_be_built_in(
+				!is_wanted || building.get_expansion_state() != CanExpand || !can_afford(building) || !building_type.can_be_built_in(
 					modifier_effect_cache, building.get_level() + building_level_t(1), country, *province
 				)
 			) {
@@ -307,7 +336,7 @@ void CountryAIManager::update_construction(CountryInstance& country) const {
 		}
 	}
 
-	// TODO - base this on what the country can afford once construction has a cost, until then this keeps it reasonable
+	// Starting everything at once would only make the projects compete for the same goods
 	const size_t provinces_per_project = state.goal == ai_goal_t::INDUSTRY ? 10 : 30;
 	const size_t max_ongoing_count = 1 + country.get_owned_provinces().size() / provinces_per_project;
 

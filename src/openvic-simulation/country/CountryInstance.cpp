@@ -24,6 +24,7 @@
 #include "openvic-simulation/diplomacy/CountryRelation.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
 #include "openvic-simulation/economy/BuildingType.hpp"
+#include "openvic-simulation/economy/ConstructionProject.hpp"
 #include "openvic-simulation/economy/GoodInstance.hpp"
 #include "openvic-simulation/economy/production/ProductionType.hpp"
 #include "openvic-simulation/economy/trading/MarketInstance.hpp"
@@ -706,6 +707,43 @@ void CountryInstance::set_military_spending_slider_value(const fixed_point_t new
 
 void CountryInstance::set_tariff_rate_slider_value(const fixed_point_t new_value) {
 	tariff_rate_slider_value.set_value(new_value);
+}
+
+fixed_point_map_t<GoodDefinition const*> CountryInstance::get_construction_goods_cost(BuildingType const& building_type) {
+	fixed_point_map_t<GoodDefinition const*> goods;
+	return fixed_point_map_mul_add(goods, building_type.goods_cost, corruption_cost_multiplier.get_untracked());
+}
+
+fixed_point_t CountryInstance::get_market_value(fixed_point_map_t<GoodDefinition const*> const& goods) const {
+	fixed_point_t value = 0;
+	for (auto const& [good, quantity] : goods) {
+		value += quantity * market_instance.get_good_instance(good->index).get_price();
+	}
+	return value;
+}
+
+fixed_point_t CountryInstance::get_outstanding_construction_cost() const {
+	fixed_point_t cost = 0;
+	for (ConstructionProject const* project : construction_projects) {
+		for (auto const& [good, needed] : project->get_goods_needed()) {
+			cost += project->get_missing_quantity(*good) * market_instance.get_good_instance(good->index).get_price();
+		}
+	}
+	return cost;
+}
+
+bool CountryInstance::pay_construction_money(const fixed_point_t money) {
+	if (money > cash_stockpile.load()) {
+		return false;
+	}
+	cash_stockpile -= money;
+	return true;
+}
+
+void CountryInstance::add_construction_project(ConstructionProject& project) {
+	if (std::find(construction_projects.begin(), construction_projects.end(), &project) == construction_projects.end()) {
+		construction_projects.push_back(&project);
+	}
 }
 
 void CountryInstance::change_war_exhaustion(fixed_point_t delta) {
@@ -2120,6 +2158,7 @@ void CountryInstance::country_tick_before_map(
 		good_data.clear_daily_recorded_data();
 	}
 
+	gather_construction_goods();
 	calculate_government_good_needs();
 
 	manage_national_stockpile(
@@ -2144,16 +2183,36 @@ void CountryInstance::country_tick_before_map(
 	 	= 0;
 }
 
+void CountryInstance::gather_construction_goods() {
+	std::erase_if(construction_projects, [this](ConstructionProject const* project) -> bool {
+		return project->get_payer() != this;
+	});
+
+	const fixed_point_t slider = construction_spending_slider_value.get_value_untracked();
+	for (ConstructionProject* project : construction_projects) {
+		for (auto const& [good, needed] : project->get_goods_needed()) {
+			good_data_t& good_data = get_good_data(*good);
+			const fixed_point_t quantity = std::min(project->get_daily_quantity(*good, slider), good_data.stockpile_amount);
+			if (quantity > 0) {
+				project->gather(*good, quantity);
+				good_data.stockpile_amount -= quantity;
+				good_data.stockpile_change_yesterday -= quantity;
+			}
+		}
+	}
+}
+
 void CountryInstance::calculate_government_good_needs() {
-	//TODO calculate government_needs, max_government_consumption, army_needs & navy_needs
-	//for each construction/recruitment
-	//	for each good
-	//		remainder = resources_total - already_consumed
-	//		daily_needs = exact_vic_2_game_rule
-	//			? slider * min(resources_total / spread_cost_days, remainder)
-	//			: min(1, slider * days_since_start / spread_cost_days) * resources_total
-	//		government_needs += daily_needs
-	//		max_government_consumption += remainder
+	//TODO army_needs & navy_needs
+	const fixed_point_t slider = construction_spending_slider_value.get_value_untracked();
+	for (ConstructionProject const* project : construction_projects) {
+		for (auto const& [good, needed] : project->get_goods_needed()) {
+			good_data_t& good_data = get_good_data(*good);
+			const fixed_point_t quantity = project->get_daily_quantity(*good, slider);
+			good_data.government_needs += quantity;
+			good_data.max_government_consumption += quantity;
+		}
+	}
 }
 
 void CountryInstance::manage_national_stockpile(
@@ -2165,20 +2224,16 @@ void CountryInstance::manage_national_stockpile(
 	memory::vector<good_index_t>& reusable_good_index_vector,
 	fixed_point_t& available_funds
 ) {
-	TypedSpan<good_index_t, char> wants_more_mask = reusable_goods_mask;
-	const size_t mask_size = type_safe::get(wants_more_mask.size());
+	const size_t good_count = type_safe::get(reusable_goods_mask.size());
 
-	reusable_vectors[0].resize(mask_size, 0);
+	reusable_vectors[0].resize(good_count, 0);
 	TypedSpan<good_index_t, fixed_point_t> max_quantity_to_buy_per_good { reusable_vectors[0] };
 
-	reusable_vectors[1].resize(mask_size, 0);
+	reusable_vectors[1].resize(good_count, 0);
 	TypedSpan<good_index_t, fixed_point_t> max_costs_per_good { reusable_vectors[1] };
 
-	reusable_vectors[2].resize(mask_size, 0);
-	TypedSpan<good_index_t, fixed_point_t> weights { reusable_vectors[2] };
-
 	memory::vector<good_index_t>& good_indices_to_buy = reusable_good_index_vector;
-	fixed_point_t weights_sum = 0;
+	fixed_point_t max_costs_sum = 0;
 
 	for (auto [good_instance, good_data] : goods_data) {
 		const good_index_t good_index = good_instance.index;
@@ -2189,20 +2244,17 @@ void CountryInstance::manage_national_stockpile(
 			const fixed_point_t max_quantity_to_buy = good_data.is_automated
 				? good_data.max_government_consumption - good_data.stockpile_amount
 				: quantity_to_allocate_for;
-			if (max_quantity_to_buy <= 0 || available_funds <= 0) {
+			if (quantity_to_allocate_for <= 0 || max_quantity_to_buy <= 0 || available_funds <= 0) {
 				continue;
 			}
 
 			good_indices_to_buy.push_back(good_index);
 			max_quantity_to_buy_per_good[good_index] = max_quantity_to_buy;
 
-			const fixed_point_t max_money_to_spend = max_costs_per_good[good_index] = market_instance.get_max_money_to_allocate_to_buy_quantity(
+			max_costs_sum += max_costs_per_good[good_index] = market_instance.get_max_money_to_allocate_to_buy_quantity(
 				good_index,
 				quantity_to_allocate_for
 			);
-			wants_more_mask[good_index] = true;
-			const fixed_point_t weight = weights[good_index] = fixed_point_t::usable_max / max_money_to_spend;
-			weights_sum += weight;
 		} else {
 			const fixed_point_t quantity_to_sell = good_data.stockpile_amount - good_data.stockpile_cutoff;
 			if (quantity_to_sell <= 0) {
@@ -2216,56 +2268,23 @@ void CountryInstance::manage_national_stockpile(
 					this,
 					after_sell,
 				},
-				reusable_vectors[3] //temporarily used here and later used as money_to_spend_per_good
+				reusable_vectors[2]
 			);
 		}
 	}
 
-	if (weights_sum > 0) {
-		reusable_vectors[3].resize(mask_size, 0);
-		TypedSpan<good_index_t, fixed_point_t> money_to_spend_per_good { reusable_vectors[3] };
-
-		fixed_point_t cash_left_to_spend_draft = available_funds;
-		bool needs_redistribution = true;
-		while (needs_redistribution) {
-			needs_redistribution = false;
-			for (const good_index_t good_index : good_indices_to_buy) {
-				char& wants_more = wants_more_mask[good_index];
-				if (!wants_more) {
-					continue;
-				}
-
-				const fixed_point_t weight = weights[good_index];
-				const fixed_point_t max_costs = max_costs_per_good[good_index];
-
-				fixed_point_t cash_available_for_good = fp::mul_div(
-					cash_left_to_spend_draft,
-					weight,
-					weights_sum
-				);
-
-				if (cash_available_for_good >= max_costs) {
-					cash_left_to_spend_draft -= max_costs;
-					money_to_spend_per_good[good_index] = max_costs;
-					weights_sum -= weight;
-					wants_more = false;
-					needs_redistribution = weights_sum > 0;
-					break;
-				}
-
-				const fixed_point_t max_possible_quantity_bought = cash_available_for_good / market_instance.get_min_next_price(good_index);
-				if (max_possible_quantity_bought < fixed_point_t::epsilon) {
-					money_to_spend_per_good[good_index] = 0;
-				} else {
-					money_to_spend_per_good[good_index] = cash_available_for_good;
-				}
-			}
-		}
+	if (max_costs_sum > 0) {
+		//If there isn't enough money, every good gets the same share of what it needs so that construction doesn't end up
+		//waiting for the most expensive goods. Rounding down ensures the total stays within the available funds.
+		const fixed_point_t affordable_proportion = available_funds >= max_costs_sum
+			? fixed_point_t::_1
+			: available_funds / max_costs_sum;
 
 		for (const good_index_t good_index : good_indices_to_buy) {
 			const fixed_point_t max_quantity_to_buy = max_quantity_to_buy_per_good[good_index];
-			const fixed_point_t money_to_spend = money_to_spend_per_good[good_index];
-			if (money_to_spend <= 0) {
+			const fixed_point_t money_to_spend = max_costs_per_good[good_index] * affordable_proportion;
+			//Too little to buy anything
+			if (money_to_spend / market_instance.get_max_next_price(good_index) < fixed_point_t::epsilon) {
 				continue;
 			}
 
@@ -2283,7 +2302,6 @@ void CountryInstance::manage_national_stockpile(
 		}
 	}
 
-	std::fill(reusable_goods_mask.begin(), reusable_goods_mask.end(), 0);
 	for (auto& reusable_vector : reusable_vectors) {
 		reusable_vector.clear();
 	}
