@@ -45,6 +45,7 @@ namespace OpenVic::testing {
 			"iron_mine = { type = rgo mine = yes workforce = 1000 output_goods = iron value = 1 "
 			"owner = { poptype = capitalists effect = output } "
 			"employees = { { poptype = farmers effect = throughput amount = 1 } } } "
+			"steel_artisan = { type = artisan workforce = 1000 input_goods = { iron = 10 } output_goods = steel value = 4 } "
 			"steel_factory = { type = factory workforce = 1000 input_goods = { iron = 10 } output_goods = steel value = 5 "
 			"owner = { poptype = capitalists effect = input effect_multiplier = -2.5 amount = 0.05 } "
 			"employees = { { poptype = craftsmen effect = throughput amount = 0.8 } "
@@ -72,12 +73,13 @@ namespace OpenVic::testing {
 
 			PopManager& pops = definitions->get_pop_manager();
 			REQUIRE(pops.setup_stratas());
-			static constexpr std::array<std::pair<std::string_view, std::string_view>, 5> POP_TYPES {{
+			static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> POP_TYPES {{
 				{ "farmers", "sprite = 1 color = { 1 2 3 } strata = poor" },
 				{ "craftsmen", "sprite = 2 color = { 1 2 4 } strata = poor unemployment = yes" },
 				{ "clerks", "sprite = 3 color = { 1 2 5 } strata = middle unemployment = yes" },
 				{ "capitalists", "sprite = 4 color = { 1 2 6 } strata = rich can_build = yes luxury_needs = { steel = 1000 }" },
-				{ "aristocrats", "sprite = 5 color = { 1 2 7 } strata = rich" }
+				{ "aristocrats", "sprite = 5 color = { 1 2 7 } strata = rich" },
+				{ "artisans", "sprite = 6 color = { 1 2 8 } strata = middle is_artisan = yes" }
 			}};
 			pops.reserve_pop_types_and_delayed_nodes(POP_TYPES.size());
 			for (auto const& [identifier, text] : POP_TYPES) {

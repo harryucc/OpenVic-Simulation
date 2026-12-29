@@ -366,25 +366,24 @@ void Pop::add_artisanal_revenue(const fixed_point_t revenue) {
 		return;
 	}
 
-	fixed_point_t income;
+	// Only the profit is income and taxed, but all of the revenue is paid out as the inputs were already paid for in cash
+	fixed_point_t profit = revenue;
+	fixed_point_t tax = 0;
 	if constexpr (IsTaxable) {
-		if (OV_unlikely(!artisanal_producer_optional.has_value())) {
-			income = revenue;
-		} else {
-			income = std::max(
+		if (OV_likely(artisanal_producer_optional.has_value())) {
+			profit = std::max(
 				fixed_point_t::_0,
 				revenue - artisanal_producer_optional->get_costs_of_production()
 			);
+			const fixed_point_t profit_before_tax = profit;
+			pay_income_tax(profit);
+			tax = profit_before_tax - profit;
 		}
-
-		pay_income_tax(income);
-	} else {
-		income = revenue;
 	}
 
 	artisanal_revenue += revenue;
-	income += income;
-	cash += income;
+	income += profit;
+	cash += revenue - tax;
 }
 template void Pop::add_artisanal_revenue<true>(const fixed_point_t revenue);
 template void Pop::add_artisanal_revenue<false>(const fixed_point_t revenue);
