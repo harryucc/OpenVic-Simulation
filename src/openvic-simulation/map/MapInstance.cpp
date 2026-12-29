@@ -159,9 +159,10 @@ void MapInstance::update_gamestate(InstanceManager const& instance_manager) {
 	highest_province_population = 0;
 	total_map_population = 0;
 
-	for (ProvinceInstance& province : get_province_instances()) {
-		province.update_gamestate(instance_manager);
+	//provinces only change themselves here, apart from that they only read who owns their neighbours
+	thread_pool.process_province_gamestate_updates(instance_manager);
 
+	for (ProvinceInstance const& province : get_province_instances()) {
 		// Update population stats
 		const pop_sum_t province_population = province.get_total_population();
 		if (highest_province_population < province_population) {

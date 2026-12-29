@@ -39,12 +39,22 @@ namespace OpenVic {
 		);
 		~GameManager();
 
-		inline constexpr InstanceManager* get_instance_manager() {
+		// Waits for any background tick, so the result is safe to use until the next call to update_clock.
+		inline InstanceManager* get_instance_manager() {
+			await_background_tick();
 			return instance_manager ? &*instance_manager : nullptr;
 		}
 
-		inline constexpr InstanceManager const* get_instance_manager() const {
+		inline InstanceManager const* get_instance_manager() const {
+			await_background_tick();
 			return instance_manager ? &*instance_manager : nullptr;
+		}
+
+		// Call before using simulation objects (countries, provinces, pops...) that were stored since an earlier frame.
+		inline void await_background_tick() const {
+			if (instance_manager) {
+				instance_manager->await_background_tick();
+			}
 		}
 
 		inline bool set_base_path(Dataloader::path_span_t base_path) {

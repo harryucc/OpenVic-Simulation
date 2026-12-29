@@ -97,6 +97,13 @@ void ThreadPool::loop_until_cancelled(
 					}
 				}
 				break;
+			case work_t::PROVINCE_UPDATE_GAMESTATE:
+				for (WorkBundle& work_bundle : work_bundles) {
+					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
+						province.update_gamestate(*instance_manager_for_gamestate_update);
+					}
+				}
+				break;
 			case work_t::PROVINCE_INITIALISE_FOR_NEW_GAME:
 				for (WorkBundle& work_bundle : work_bundles) {
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
@@ -297,6 +304,12 @@ void ThreadPool::process_good_execute_orders() {
 
 void ThreadPool::process_province_ticks() {
 	process_work(work_t::PROVINCE_TICK);
+}
+
+void ThreadPool::process_province_gamestate_updates(InstanceManager const& instance_manager) {
+	instance_manager_for_gamestate_update = &instance_manager;
+	process_work(work_t::PROVINCE_UPDATE_GAMESTATE);
+	instance_manager_for_gamestate_update = nullptr;
 }
 
 void ThreadPool::process_province_initialise_for_new_game() {

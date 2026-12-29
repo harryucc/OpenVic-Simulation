@@ -1,5 +1,8 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #include <function2/function2.hpp>
@@ -73,6 +76,22 @@ namespace OpenVic {
 		memory::vector<game_action_t> game_action_queue;
 		bool gamestate_needs_update = false, currently_updating_gamestate = false, currently_executing_game_actions = false;
 
+		// The slow part of a tick (countries, provinces and market) runs on this thread when started by update_clock,
+		// so the caller can keep drawing frames. Everything else, including all callbacks, runs on the caller's thread.
+		// Mutable as waiting for the thread doesn't change the state callers can observe.
+		mutable std::thread background_tick_thread;
+		std::atomic<bool> background_tick_done = false;
+		bool background_tick_in_flight = false, ticks_run_in_background = false;
+
+		using tick_clock_t = std::chrono::steady_clock;
+		struct tick_durations_t {
+			tick_clock_t::duration countries {}, provinces {}, market {};
+		} tick_durations;
+
+		void run_tick_work();
+		void finish_tick();
+		void complete_background_tick();
+
 		void update_modifier_sums();
 		void set_gamestate_needs_update();
 		void update_gamestate();
@@ -88,6 +107,11 @@ namespace OpenVic {
 			DefinitionManager const& new_definition_manager,
 			gamestate_updated_func_t gamestate_updated_callback
 		);
+		~InstanceManager();
+
+		// Blocks until no background thread is changing the simulation. Must be called before reading or changing anything
+		// in the simulation between calls to update_clock. GameManager::get_instance_manager() does this for you.
+		void await_background_tick() const;
 
 		inline constexpr bool is_bookmark_loaded() const {
 			return bookmark != nullptr;
@@ -96,6 +120,7 @@ namespace OpenVic {
 		bool setup();
 		bool load_bookmark(Bookmark const& new_bookmark);
 		bool start_game_session();
+		// Never waits for a background tick, if one is still running then this does nothing.
 		bool update_clock();
 		void force_tick_and_update();
 
