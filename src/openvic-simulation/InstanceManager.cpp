@@ -169,14 +169,11 @@ void InstanceManager::update_gamestate() {
 	currently_updating_gamestate = true;
 
 	SPDLOG_INFO("Update: {}", today);
-	const tick_clock_t::time_point update_start = tick_clock_t::now();
 
-	update_modifier_sums();
-
-	// Update gamestate...
-	map_instance.update_gamestate(*this);
-	country_instance_manager.update_gamestate(today, map_instance);
-	unit_instance_manager.update_gamestate();
+	if (!gamestate_calculated) {
+		calculate_gamestate();
+	}
+	gamestate_calculated = false;
 
 	const tick_clock_t::time_point callback_start = tick_clock_t::now();
 	gamestate_updated();
@@ -191,13 +188,20 @@ void InstanceManager::update_gamestate() {
 			duration_cast<milliseconds>(tick_durations.countries).count(),
 			duration_cast<milliseconds>(tick_durations.provinces).count(),
 			duration_cast<milliseconds>(tick_durations.market).count(),
-			duration_cast<milliseconds>(callback_start - update_start).count(),
+			duration_cast<milliseconds>(tick_durations.gamestate).count(),
 			duration_cast<milliseconds>(tick_clock_t::now() - callback_start).count()
 		);
 		tick_durations = {};
 	}
 
 	currently_updating_gamestate = false;
+}
+
+void InstanceManager::calculate_gamestate() {
+	update_modifier_sums();
+	map_instance.update_gamestate(*this);
+	country_instance_manager.update_gamestate(today, map_instance);
+	unit_instance_manager.update_gamestate();
 }
 
 /* REQUIREMENTS:
@@ -218,7 +222,7 @@ void InstanceManager::tick() {
 		} };
 	} else {
 		run_tick_work();
-		finish_tick();
+		gamestate_calculated = true;
 	}
 }
 
@@ -229,22 +233,23 @@ void InstanceManager::run_tick_work() {
 	map_instance.map_tick();
 	const tick_clock_t::time_point provinces_done = tick_clock_t::now();
 	market_instance.execute_orders();
+	const tick_clock_t::time_point market_done = tick_clock_t::now();
 
-	tick_durations = {
-		.countries = countries_done - start,
-		.provinces = provinces_done - countries_done,
-		.market = tick_clock_t::now() - provinces_done
-	};
-}
-
-// Unlike run_tick_work, this changes state that the UI can be subscribed to, so it must run on the caller's thread.
-void InstanceManager::finish_tick() {
 	country_instance_manager.country_manager_tick_after_map();
 	unit_instance_manager.tick();
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
 	}
+
+	calculate_gamestate();
+
+	tick_durations = {
+		.countries = countries_done - start,
+		.provinces = provinces_done - countries_done,
+		.market = market_done - provinces_done,
+		.gamestate = tick_clock_t::now() - market_done
+	};
 }
 
 void InstanceManager::await_background_tick() const {
@@ -260,7 +265,7 @@ void InstanceManager::complete_background_tick() {
 
 	await_background_tick();
 	background_tick_in_flight = false;
-	finish_tick();
+	gamestate_calculated = true;
 	set_gamestate_needs_update();
 }
 
@@ -282,7 +287,13 @@ void InstanceManager::execute_game_actions() {
 	for (game_action_t const& game_action : game_action_queue) {
 		// Only does something if an action was queued after a tick
 		complete_background_tick();
-		needs_gamestate_update |= game_action_manager.execute_game_action(game_action);
+		if (game_action_manager.execute_game_action(game_action)) {
+			needs_gamestate_update = true;
+
+			if (!std::holds_alternative<tick_argument_t>(game_action)) {
+				gamestate_calculated = false;
+			}
+		}
 	}
 
 	game_action_queue.clear();
@@ -405,9 +416,11 @@ bool InstanceManager::update_clock() {
 			return true;
 		}
 
-		// Show the finished day before the next one can start
+		// The next day can only start on a later call, so any UI work deferred until after
+		// this frame can read the finished day without waiting for another tick
 		complete_background_tick();
 		update_gamestate();
+		return true;
 	}
 
 	ticks_run_in_background = true;
@@ -429,6 +442,7 @@ bool InstanceManager::set_today_and_update(Date new_today) {
 
 	complete_background_tick();
 	today = new_today;
+	gamestate_calculated = false;
 	gamestate_needs_update = true;
 	update_gamestate();
 	return true;

@@ -68,6 +68,7 @@ namespace OpenVic {
 		std::mutex thread_mutex, completed_mutex;
 		std::condition_variable thread_condition, completed_condition;
 		std::atomic<std::size_t> active_work_count = 0;
+		std::atomic<std::size_t> next_work_bundle = 0;
 		bool is_cancellation_requested = false;
 		Date const& current_date;
 		//only set during process_province_gamestate_updates
@@ -82,9 +83,10 @@ namespace OpenVic {
 			ProductionTypeManager const& production_type_manager,
 			forwardable_span<const CountryInstance> country_keys,
 			const good_index_t good_count,
-			const strata_index_t strata_count,
-			forwardable_span<WorkBundle> work_bundles
+			const strata_index_t strata_count
 		);
+		//threads take bundles one at a time, so slow bundles or slow cores don't leave the other threads idle
+		WorkBundle* take_work_bundle();
 		void await_completion();
 		void process_work(const work_t work_type);
 
