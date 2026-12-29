@@ -143,6 +143,10 @@ InstanceManager::InstanceManager(
 	console_instance { *this },
 	gamestate_updated { gamestate_updated_callback ? std::move(gamestate_updated_callback) : []() {} } {}
 
+InstanceManager::~InstanceManager() {
+	await_background_tick();
+}
+
 void InstanceManager::set_gamestate_needs_update() {
 	if (!currently_updating_gamestate) {
 		gamestate_needs_update = true;
@@ -157,13 +161,15 @@ void InstanceManager::update_gamestate() {
 		return;
 	}
 
-	if (!gamestate_needs_update) {
+	// If a background tick is running then the update stays queued until the tick is finished.
+	if (!gamestate_needs_update || background_tick_in_flight) {
 		return;
 	}
 
 	currently_updating_gamestate = true;
 
 	SPDLOG_INFO("Update: {}", today);
+	const tick_clock_t::time_point update_start = tick_clock_t::now();
 
 	update_modifier_sums();
 
@@ -172,8 +178,24 @@ void InstanceManager::update_gamestate() {
 	country_instance_manager.update_gamestate(today, map_instance);
 	unit_instance_manager.update_gamestate();
 
+	const tick_clock_t::time_point callback_start = tick_clock_t::now();
 	gamestate_updated();
 	gamestate_needs_update = false;
+
+	// Updates without a tick, like pausing, aren't worth logging
+	if (tick_durations.provinces > tick_clock_t::duration::zero()) {
+		using std::chrono::duration_cast, std::chrono::milliseconds;
+		SPDLOG_INFO(
+			"Timings for {} in ms: countries {}, provinces {}, market {}, gamestate {}, interface {}",
+			today,
+			duration_cast<milliseconds>(tick_durations.countries).count(),
+			duration_cast<milliseconds>(tick_durations.provinces).count(),
+			duration_cast<milliseconds>(tick_durations.market).count(),
+			duration_cast<milliseconds>(callback_start - update_start).count(),
+			duration_cast<milliseconds>(tick_clock_t::now() - callback_start).count()
+		);
+		tick_durations = {};
+	}
 
 	currently_updating_gamestate = false;
 }
@@ -187,16 +209,59 @@ void InstanceManager::tick() {
 
 	SPDLOG_INFO("Tick: {}", today);
 
-	// Tick...
+	if (ticks_run_in_background) {
+		background_tick_done.store(false, std::memory_order_relaxed);
+		background_tick_in_flight = true;
+		background_tick_thread = std::thread { [this]() -> void {
+			run_tick_work();
+			background_tick_done.store(true, std::memory_order_release);
+		} };
+	} else {
+		run_tick_work();
+		finish_tick();
+	}
+}
+
+void InstanceManager::run_tick_work() {
+	const tick_clock_t::time_point start = tick_clock_t::now();
 	country_instance_manager.country_manager_tick_before_map();
+	const tick_clock_t::time_point countries_done = tick_clock_t::now();
 	map_instance.map_tick();
+	const tick_clock_t::time_point provinces_done = tick_clock_t::now();
 	market_instance.execute_orders();
+
+	tick_durations = {
+		.countries = countries_done - start,
+		.provinces = provinces_done - countries_done,
+		.market = tick_clock_t::now() - provinces_done
+	};
+}
+
+// Unlike run_tick_work, this changes state that the UI can be subscribed to, so it must run on the caller's thread.
+void InstanceManager::finish_tick() {
 	country_instance_manager.country_manager_tick_after_map();
 	unit_instance_manager.tick();
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
 	}
+}
+
+void InstanceManager::await_background_tick() const {
+	if (background_tick_thread.joinable()) {
+		background_tick_thread.join();
+	}
+}
+
+void InstanceManager::complete_background_tick() {
+	if (!background_tick_in_flight) {
+		return;
+	}
+
+	await_background_tick();
+	background_tick_in_flight = false;
+	finish_tick();
+	set_gamestate_needs_update();
 }
 
 void InstanceManager::execute_game_actions() {
@@ -215,6 +280,8 @@ void InstanceManager::execute_game_actions() {
 	bool needs_gamestate_update = false;
 
 	for (game_action_t const& game_action : game_action_queue) {
+		// Only does something if an action was queued after a tick
+		complete_background_tick();
 		needs_gamestate_update |= game_action_manager.execute_game_action(game_action);
 	}
 
@@ -333,11 +400,24 @@ bool InstanceManager::update_clock() {
 		return false;
 	}
 
+	if (background_tick_in_flight) {
+		if (!background_tick_done.load(std::memory_order_acquire)) {
+			return true;
+		}
+
+		// Show the finished day before the next one can start
+		complete_background_tick();
+		update_gamestate();
+	}
+
+	ticks_run_in_background = true;
 	simulation_clock.conditionally_advance_game();
+	ticks_run_in_background = false;
 	return true;
 }
 
 void InstanceManager::force_tick_and_update() {
+	complete_background_tick();
 	simulation_clock.force_advance_game();
 }
 
@@ -347,6 +427,7 @@ bool InstanceManager::set_today_and_update(Date new_today) {
 		return false;
 	}
 
+	complete_background_tick();
 	today = new_today;
 	gamestate_needs_update = true;
 	update_gamestate();

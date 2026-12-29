@@ -21,6 +21,7 @@ namespace OpenVic {
 	struct GoodInstanceManager;
 	struct CountryInstance;
 	struct GoodInstance;
+	struct InstanceManager;
 	struct ModifierEffectCache;
 	struct PopsDefines;
 	struct ProductionTypeManager;
@@ -55,6 +56,7 @@ namespace OpenVic {
 			GOOD_EXECUTE_ORDERS,
 			PROVINCE_INITIALISE_FOR_NEW_GAME,
 			PROVINCE_TICK,
+			PROVINCE_UPDATE_GAMESTATE,
 			COUNTRY_TICK_BEFORE_MAP,
 			COUNTRY_TICK_AFTER_MAP
 		};
@@ -68,6 +70,8 @@ namespace OpenVic {
 		std::atomic<std::size_t> active_work_count = 0;
 		bool is_cancellation_requested = false;
 		Date const& current_date;
+		//only set during process_province_gamestate_updates
+		InstanceManager const* instance_manager_for_gamestate_update = nullptr;
 
 		void loop_until_cancelled(
 			work_t& work_type,
@@ -102,6 +106,7 @@ namespace OpenVic {
 
 		void process_good_execute_orders();
 		void process_province_ticks();
+		void process_province_gamestate_updates(InstanceManager const& instance_manager);
 		void process_province_initialise_for_new_game();
 		void process_country_ticks_before_map();
 		void process_country_ticks_after_map();
