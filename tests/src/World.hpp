@@ -124,7 +124,10 @@ namespace OpenVic::testing {
 			std::string_view pops;     // of the same province
 		};
 
-		World(std::optional<history_t> const& history = std::nullopt) {
+		World(
+			std::optional<history_t> const& history = std::nullopt,
+			std::string_view inventions_text = "gadget = { limit = { } chance = { base = 0 } }"
+		) {
 			load_definitions();
 
 			TechnologyManager& technologies = definitions->get_research_manager().get_technology_manager();
@@ -153,7 +156,7 @@ namespace OpenVic::testing {
 				technologies, definitions->get_modifier_manager(),
 				definitions->get_military_manager().get_unit_type_manager(),
 				definitions->get_economy_manager().get_building_type_manager(), definitions->get_crime_manager(),
-				parse("gadget = { limit = { } chance = { base = 0 } }")
+				parse(inventions_text)
 			));
 			inventions.lock_inventions();
 
@@ -174,6 +177,9 @@ namespace OpenVic::testing {
 			if (history.has_value()) {
 				load_history(*history);
 			}
+
+			REQUIRE(definitions->get_script_manager().get_condition_manager().setup_conditions(*definitions));
+			REQUIRE(inventions.parse_scripts(*definitions));
 
 			instance = std::make_unique<InstanceManager>(game_rules_manager, *definitions, []() -> void {});
 			REQUIRE(instance->setup());
@@ -243,7 +249,7 @@ namespace OpenVic::testing {
 				fmt::format("2 = {{ {} }}", history.pops)
 			)), nullptr));
 			province_histories.lock_province_histories(map, false);
-			REQUIRE(map.add_region("region", std::move(provinces), colour_t::from_integer(1)));
+			REQUIRE(map.add_region("test_region", std::move(provinces), colour_t::from_integer(1)));
 		}
 
 		void make_civilised(CountryInstance& country) {

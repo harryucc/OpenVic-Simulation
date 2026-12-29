@@ -16,6 +16,7 @@ InstanceManager::InstanceManager(
 	definition_manager { new_definition_manager },
 	game_action_manager { *this },
 	country_ai_manager { *this, game_action_manager },
+	invention_discovery_manager { *this },
 	war_manager { *this, new_definition_manager },
 	game_rules_manager { new_game_rules_manager },
 	good_instance_manager {
@@ -249,6 +250,8 @@ void InstanceManager::run_tick_work() {
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
 	}
+
+	invention_discovery_manager.tick(today);
 
 	const tick_clock_t::time_point ai_start = tick_clock_t::now();
 	country_ai_manager.tick(today);

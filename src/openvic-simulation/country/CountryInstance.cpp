@@ -1303,6 +1303,20 @@ bool CountryInstance::is_invention_unlocked(Invention const& invention) const {
 	return is_unlocked(invention_unlock_levels.at(invention));
 }
 
+void CountryInstance::discover_invention(Invention const& invention, const Date today) {
+	unlock_invention(invention);
+	invention_discoveries.emplace_back(invention, today);
+	gain_prestige(invention.get_effect(*modifier_effect_cache.get_permanent_prestige()));
+}
+
+void CountryInstance::gain_prestige(const fixed_point_t amount) {
+	if (amount > 0) {
+		prestige += amount * (
+			fixed_point_t::_1 + get_modifier_effect_value(*modifier_effect_cache.get_prestige_gain_multiplier())
+		);
+	}
+}
+
 bool CountryInstance::is_primary_culture(Culture const& culture) const {
 	return &culture == primary_culture;
 }
@@ -2410,6 +2424,7 @@ void CountryInstance::country_tick_after_map(const Date today) {
 
 		if (invested_research_points.get_untracked() >= current_research_cost.get_untracked()) {
 			unlock_technology(*current_research_copy);
+			gain_prestige(current_research_copy->get_effect(*modifier_effect_cache.get_permanent_prestige()));
 			current_research.set(nullptr);
 			invested_research_points.set(0);
 			current_research_cost.set(0);
