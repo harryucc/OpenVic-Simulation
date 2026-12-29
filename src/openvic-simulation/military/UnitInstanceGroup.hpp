@@ -4,9 +4,11 @@
 #include <string_view>
 
 #include "openvic-simulation/core/memory/Colony.hpp"
+#include "openvic-simulation/core/object/Date.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/military/Leader.hpp"
 #include "openvic-simulation/military/UnitInstance.hpp"
+#include "openvic-simulation/military/UnitMovement.hpp"
 #include "openvic-simulation/military/UnitType.hpp"
 #include "openvic-simulation/types/UnitBranchType.hpp"
 #include "openvic-simulation/utility/Getters.hpp"
@@ -19,6 +21,8 @@ namespace OpenVic {
 	struct MapInstance;
 
 	struct UnitInstanceGroup {
+		friend struct UnitInstanceManager;
+
 	private:
 		memory::string PROPERTY(name);
 		memory::vector<std::reference_wrapper<UnitInstance>> SPAN_PROPERTY(units);
@@ -38,6 +42,10 @@ namespace OpenVic {
 		// Measured in distance travelled, increases each day by unit speed (after modifiers have been applied) until
 		// it reaches the required distance/movement cost to move to the next province in the path.
 		fixed_point_t PROPERTY(movement_progress);
+		// The movement cost of the next province in the path, 0 if not moving
+		fixed_point_t PROPERTY(movement_required);
+		// When the group is expected at the end of its path, unset if not moving
+		Date PROPERTY(movement_arrival_date);
 
 	protected:
 		UnitInstanceGroup(
@@ -78,9 +86,8 @@ namespace OpenVic {
 		fixed_point_t get_average_max_organisation() const;
 
 		bool is_moving() const;
-		// The adjacent province that the unit will arrive in next, not necessarily the final destination of its current path
+		// The end of the current path, nullptr if not moving
 		ProvinceInstance const* get_movement_destination_province() const;
-		Date get_movement_arrival_date() const;
 
 		bool is_in_combat() const;
 
@@ -154,10 +161,12 @@ namespace OpenVic {
 	struct UnitDeploymentGroup;
 
 	struct MapInstance;
+	struct BuildingTypeManager;
 	struct Deployment;
 	struct CultureManager;
 	struct LeaderTraitManager;
 	struct MilitaryDefines;
+	struct ModifierEffectCache;
 	struct Pop;
 
 	struct UnitInstanceManager {
@@ -166,6 +175,7 @@ namespace OpenVic {
 		CultureManager const& culture_manager;
 		LeaderTraitManager const& leader_trait_manager;
 		MilitaryDefines const& military_defines;
+		const UnitMovement PROPERTY(movement);
 
 		// TODO - use single counter or separate for leaders vs units vs unit groups? (even separate for branches?)
 		// Starts at 1, so ID 0 represents an invalid value
@@ -202,17 +212,46 @@ namespace OpenVic {
 		template<typename T>
 		void generate_leader(CountryInstance& country, T&& leader_base);
 
+		void stop_moving(UnitInstanceGroup& group);
+		// Updates the cost of the next step and the arrival date
+		void update_movement(MapInstance const& map_instance, UnitInstanceGroup& group, Date today);
+		void tick_movement(MapInstance& map_instance, UnitInstanceGroup& group, Date today);
+
+		// Creates a group without units where the given group is
+		UnitInstanceGroup& create_group_beside(UnitInstanceGroup const& group);
+		void remove_group(UnitInstanceGroup& group);
+		// nullptr if there is no such group or it belongs to another country
+		UnitInstanceGroup* get_group_of(CountryInstance const& country, unique_id_t group_id);
+		UnitInstanceGroup* get_group_with_unit(CountryInstance& country, unique_id_t unit_id);
+
 	public:
 		UnitInstanceManager(
 			CultureManager const& new_culture_manager,
 			LeaderTraitManager const& new_leader_trait_manager,
-			MilitaryDefines const& new_military_defines
+			MilitaryDefines const& new_military_defines,
+			BuildingTypeManager const& new_building_type_manager,
+			ModifierEffectCache const& new_modifier_effect_cache
 		);
 
 		bool generate_deployment(MapInstance& map_instance, CountryInstance& country, Deployment const& deployment);
 
 		void update_gamestate();
-		void tick();
+		void tick(MapInstance& map_instance, Date today);
+
+		// Orders for a country's armies and navies. They return whether anything changed, orders for groups or units of
+		// other countries and orders that can't be carried out are ignored.
+
+		// Go to the destination, or stop if the group is already there. With append the group first finishes its current path.
+		bool move_group(
+			MapInstance& map_instance, CountryInstance const& country, unique_id_t group_id, ProvinceInstance& destination,
+			bool append, Date today
+		);
+		// Moves half of each unit type into a new group
+		bool split_group(CountryInstance const& country, unique_id_t group_id);
+		// Moves all units of source into target, which must be in the same province
+		bool merge_groups(CountryInstance const& country, unique_id_t target_id, unique_id_t source_id);
+		// Moves a unit into the group which another unit is in, or into a new group if both are the same unit
+		bool transfer_unit(CountryInstance& country, unique_id_t unit_id, unique_id_t companion_id);
 
 		LeaderInstance* get_leader_instance_by_unique_id(unique_id_t unique_id);
 		UnitInstance* get_unit_instance_by_unique_id(unique_id_t unique_id);
