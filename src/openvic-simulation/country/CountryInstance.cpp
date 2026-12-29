@@ -395,6 +395,24 @@ void CountryInstance::set_relations_with(CountryInstance& country, CountryRelati
 	country_relations_manager.set_country_relation(this, &country, relations);
 }
 
+bool CountryInstance::change_relations_with(CountryInstance& country, const int64_t change) {
+	using CRM = CountryRelationManager;
+
+	const CRM::relation_value_type old_relations = get_relations_with(country);
+	const CRM::relation_value_type new_relations = CRM::add_to_relation(old_relations, change);
+	if (new_relations != old_relations) {
+		set_relations_with(country, new_relations);
+	}
+
+	const CRM::OpinionType old_opinion = get_opinion_of(country);
+	const CRM::OpinionType new_opinion = CRM::fit_opinion_to_relation(old_opinion, new_relations);
+	if (new_opinion != old_opinion) {
+		set_opinion_of(country, new_opinion);
+	}
+
+	return new_relations != old_relations || new_opinion != old_opinion;
+}
+
 bool CountryInstance::has_alliance_with(CountryInstance const& country) const {
 	return country_relations_manager.get_country_alliance(this, &country);
 }

@@ -48,6 +48,19 @@ bool GameActionManager::VariantVisitor::operator() (set_ai_goal_argument_t const
 	return old_goal != ai_state.goal;
 }
 
+// Diplomacy
+bool GameActionManager::VariantVisitor::operator() (change_relation_argument_t const& argument) const {
+	const auto [country_index, target_index, change] = argument;
+	if (country_index == target_index) {
+		spdlog::error_s("Attempted to change a country's relation with itself!");
+		return false;
+	}
+	CountryInstanceManager& country_instance_manager = instance_manager.get_country_instance_manager();
+	return country_instance_manager.get_country_instance_by_index(country_index).change_relations_with(
+		country_instance_manager.get_country_instance_by_index(target_index), change
+	);
+}
+
 // Production
 bool GameActionManager::VariantVisitor::operator() (expand_province_building_argument_t const& argument) const {
 	const auto [country_index, province_index, province_building_index] = argument;
