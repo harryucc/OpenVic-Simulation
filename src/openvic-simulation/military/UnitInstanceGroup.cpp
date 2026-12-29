@@ -582,6 +582,32 @@ void UnitInstanceManager::remove_group(UnitInstanceGroup& group) {
 	}
 }
 
+void UnitInstanceManager::disband_all(CountryInstance& country) {
+	const auto disband = [this](UnitInstanceGroup& group) -> void {
+		const memory::vector<std::reference_wrapper<UnitInstance>> units = std::move(group.units);
+		group.units.clear();
+		remove_group(group);
+		for (UnitInstance& unit : units) {
+			unit_instance_map.erase(unit.unique_id);
+			if (unit.unit_type.branch == LAND) {
+				RegimentInstance& regiment = static_cast<RegimentInstance&>(unit);
+				if (regiment.get_pop() != nullptr) {
+					regiment.get_pop()->release_regiment();
+				}
+				regiments.erase(regiments.get_iterator(&regiment));
+			} else {
+				ships.erase(ships.get_iterator(static_cast<ShipInstance*>(&unit)));
+			}
+		}
+	};
+	while (!country.get_armies().empty()) {
+		disband(country.get_armies().back());
+	}
+	while (!country.get_navies().empty()) {
+		disband(country.get_navies().back());
+	}
+}
+
 UnitInstanceGroup* UnitInstanceManager::get_group_of(CountryInstance const& country, unique_id_t group_id) {
 	UnitInstanceGroup* const group = get_unit_instance_group_by_unique_id(group_id);
 	return group != nullptr && group->country.get() == country ? group : nullptr;
