@@ -39,6 +39,10 @@ namespace OpenVic {
 		}
 
 		void set_name(std::string_view new_name);
+		// These stay between 0 and the maximum
+		void change_organisation(fixed_point_t delta);
+		void change_strength(fixed_point_t delta);
+		void set_max_organisation(fixed_point_t new_max_organisation);
 
 		constexpr bool operator==(UnitInstance const& rhs) const {
 			return unique_id == rhs.unique_id;

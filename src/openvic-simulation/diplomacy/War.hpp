@@ -39,6 +39,8 @@ namespace OpenVic {
 		memory::vector<WarGoal> SPAN_PROPERTY(goals);
 		// From -100, the defenders have won, to 100, the attackers have won
 		fixed_point_t PROPERTY(score);
+		// The part of it which comes from battles
+		fixed_point_t PROPERTY(battle_score);
 		unique_id_t PROPERTY(id);
 		Date PROPERTY(start_date);
 
@@ -113,6 +115,8 @@ namespace OpenVic {
 		void tick();
 		// Call after anything besides a tick changed owners, controllers or wars
 		void update_scores();
+		// Points for the winner in the wars between both
+		void add_battle_score(CountryInstance const& winner, CountryInstance const& loser, fixed_point_t points);
 
 		War const* get_war(unique_id_t war_id) const;
 		// Unset if there is no truce
