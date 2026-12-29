@@ -121,7 +121,9 @@ InstanceManager::InstanceManager(
 	unit_instance_manager {
 		new_definition_manager.get_pop_manager().get_culture_manager(),
 		new_definition_manager.get_military_manager().get_leader_trait_manager(),
-		new_definition_manager.get_define_manager().get_military_defines()
+		new_definition_manager.get_define_manager().get_military_defines(),
+		new_definition_manager.get_economy_manager().get_building_type_manager(),
+		new_definition_manager.get_modifier_manager().get_modifier_effect_cache()
 	},
 	politics_instance_manager {
 		*this,
@@ -238,7 +240,7 @@ void InstanceManager::run_tick_work() {
 	const tick_clock_t::time_point market_done = tick_clock_t::now();
 
 	country_instance_manager.country_manager_tick_after_map();
-	unit_instance_manager.tick();
+	unit_instance_manager.tick(map_instance, today);
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
