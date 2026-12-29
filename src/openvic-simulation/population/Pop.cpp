@@ -833,6 +833,10 @@ bool Pop::try_recruit_understrength() {
 	return true;
 }
 
+void Pop::lose_soldiers(const pop_size_t count) {
+	size = std::max(size - std::max(count, pop_size_t(0)), std::max(employed, pop_size_t(1)));
+}
+
 void Pop::release_regiment() {
 	if (regiment_count > 0) {
 		--regiment_count;

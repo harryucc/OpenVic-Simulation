@@ -18,6 +18,7 @@ InstanceManager::InstanceManager(
 	definition_manager { new_definition_manager },
 	game_action_manager { *this },
 	country_ai_manager { *this, game_action_manager },
+	invention_discovery_manager { *this },
 	war_manager { *this, new_definition_manager },
 	game_rules_manager { new_game_rules_manager },
 	good_instance_manager {
@@ -129,6 +130,11 @@ InstanceManager::InstanceManager(
 		new_definition_manager.get_modifier_manager().get_modifier_effect_cache()
 	},
 	recruitment_manager { unit_instance_manager },
+	battle_manager {
+		*this,
+		new_definition_manager.get_define_manager().get_military_defines(),
+		new_definition_manager.get_modifier_manager().get_modifier_effect_cache()
+	},
 	politics_instance_manager {
 		*this,
 		new_definition_manager.get_politics_manager().get_ideology_manager().get_ideologies()
@@ -245,12 +251,15 @@ void InstanceManager::run_tick_work() {
 
 	country_instance_manager.country_manager_tick_after_map();
 	unit_instance_manager.tick(map_instance, today);
+	battle_manager.tick();
 	recruitment_manager.tick(today);
 	war_manager.tick();
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
 	}
+
+	invention_discovery_manager.tick(today);
 
 	const tick_clock_t::time_point ai_start = tick_clock_t::now();
 	country_ai_manager.tick(today);

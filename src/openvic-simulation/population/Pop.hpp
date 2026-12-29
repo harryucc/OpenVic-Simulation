@@ -246,5 +246,7 @@ namespace OpenVic {
 		bool try_recruit_understrength();
 		// When a regiment of this pop is disbanded
 		void release_regiment();
+		// Soldiers who died, somebody always survives
+		void lose_soldiers(pop_size_t count);
 	};
 }

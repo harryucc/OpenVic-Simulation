@@ -259,7 +259,8 @@ namespace OpenVic {
 		OV_STATE_PROPERTY(fixed_point_t, daily_research_points);
 		fixed_point_map_t<PopType const*> PROPERTY(research_points_from_pop_types);
 		OV_STATE_PROPERTY(TechnologySchool const*, tech_school, nullptr);
-		// TODO - cached possible inventions with %age chance
+		// Inventions discovered since the start of the game, oldest first. Those from the country's history aren't included.
+		memory::vector<std::pair<std::reference_wrapper<const Invention>, Date>> SPAN_PROPERTY(invention_discoveries);
 
 		/* Politics */
 		OV_STATE_PROPERTY(NationalValue const*, national_value, nullptr);
@@ -642,6 +643,11 @@ namespace OpenVic {
 		);
 		bool unlock_invention(Invention const& invention);
 		[[nodiscard]] bool is_invention_unlocked(Invention const& invention) const;
+		// Unlocks the invention, remembers when and gives the prestige which isn't shared between countries.
+		void discover_invention(Invention const& invention, const Date today);
+
+		// Increases the amount by the country's prestige modifier, use this for prestige earned during the game.
+		void gain_prestige(const fixed_point_t amount);
 
 		[[nodiscard]] bool is_primary_culture(Culture const& culture) const;
 		// This only checks the accepted cultures list, ignoring the primary culture.

@@ -1322,6 +1322,20 @@ bool CountryInstance::is_invention_unlocked(Invention const& invention) const {
 	return is_unlocked(invention_unlock_levels.at(invention));
 }
 
+void CountryInstance::discover_invention(Invention const& invention, const Date today) {
+	unlock_invention(invention);
+	invention_discoveries.emplace_back(invention, today);
+	gain_prestige(invention.get_effect(*modifier_effect_cache.get_permanent_prestige()));
+}
+
+void CountryInstance::gain_prestige(const fixed_point_t amount) {
+	if (amount > 0) {
+		prestige += amount * (
+			fixed_point_t::_1 + get_modifier_effect_value(*modifier_effect_cache.get_prestige_gain_multiplier())
+		);
+	}
+}
+
 bool CountryInstance::is_primary_culture(Culture const& culture) const {
 	return &culture == primary_culture;
 }
@@ -1870,10 +1884,12 @@ void CountryInstance::_update_military() {
 	naval_unit_start_experience += get_modifier_effect_value(*modifier_effect_cache.get_naval_unit_start_experience());
 
 	recruit_time = fixed_point_t::_1 + get_modifier_effect_value(*modifier_effect_cache.get_unit_recruitment_time());
-	combat_width = fp::multiply_truncate(
-		military_defines.get_base_combat_width(),
-		get_modifier_effect_value(*modifier_effect_cache.get_combat_width_additive())
-	);
+	// Technology makes the front narrower, by at most as much as fits in the type
+	combat_width = combat_width_t(static_cast<int8_t>(std::clamp<int32_t>(
+		type_safe::get(military_defines.get_base_combat_width())
+			+ get_modifier_effect_value(*modifier_effect_cache.get_combat_width_additive()).truncate<int32_t>(),
+		1, std::numeric_limits<int8_t>::max()
+	)));
 	dig_in_cap = get_modifier_effect_value(*modifier_effect_cache.get_dig_in_cap()).floor<int32_t>();
 	military_tactics = military_defines.get_base_military_tactics() +
 		get_modifier_effect_value(*modifier_effect_cache.get_military_tactics());
@@ -2429,6 +2445,7 @@ void CountryInstance::country_tick_after_map(const Date today) {
 
 		if (invested_research_points.get_untracked() >= current_research_cost.get_untracked()) {
 			unlock_technology(*current_research_copy);
+			gain_prestige(current_research_copy->get_effect(*modifier_effect_cache.get_permanent_prestige()));
 			current_research.set(nullptr);
 			invested_research_points.set(0);
 			current_research_cost.set(0);
