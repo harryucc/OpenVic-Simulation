@@ -92,7 +92,7 @@ X(set_use_leader, unique_id_t, bool) \
 X(set_auto_create_leaders, country_index_t, bool) \
 X(set_auto_assign_leaders, country_index_t, bool) \
 X(set_mobilise, country_index_t, bool) \
-X(start_land_unit_recruitment, regiment_type_index_t, province_index_t, pop_id_in_province_t) \
+X(start_land_unit_recruitment, country_index_t, regiment_type_index_t, province_index_t, pop_id_in_province_t) \
 X(move_unit_group, country_index_t, unique_id_t, province_index_t, bool) \
 X(split_unit_group, country_index_t, unique_id_t) \
 X(merge_unit_groups, country_index_t, unique_id_t, unique_id_t) \
@@ -100,7 +100,9 @@ X(transfer_unit, country_index_t, unique_id_t, unique_id_t) \
 X(declare_war, country_index_t, country_index_t, war_demand_t, province_index_t) \
 X(add_war_goal, country_index_t, unique_id_t, country_index_t, war_demand_t, province_index_t) \
 X(offer_peace, country_index_t, unique_id_t, country_index_t, peace_terms_t) \
-X(answer_peace_offer, country_index_t, unique_id_t, country_index_t, bool)
+X(answer_peace_offer, country_index_t, unique_id_t, country_index_t, bool) \
+X(start_ship_construction, country_index_t, ship_type_index_t, province_index_t) \
+X(cancel_unit_recruitment, country_index_t, unique_id_t)
 // <--- ADD NEW GAME ACTIONS HERE (copy/edit an X(...) line)
 
 //the argument type alias for each game action
