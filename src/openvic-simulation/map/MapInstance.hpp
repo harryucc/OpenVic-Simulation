@@ -17,6 +17,8 @@ namespace OpenVic {
 	struct PopType;
 	struct ProvinceHistoryManager;
 	struct ProvinceInstanceDeps;
+	struct BuildingTypeManager;
+	struct MarketInstance;
 	struct Reform;
 	struct ThreadPool;
 
@@ -29,6 +31,7 @@ namespace OpenVic {
 	private:
 		MapDefinition const& map_definition;
 		ThreadPool& thread_pool;
+		MarketInstance& market_instance;
 
 		OV_IFLATMAP_PROPERTY(ProvinceDefinition, ProvinceInstance, province_instance_by_definition);
 
@@ -83,6 +86,11 @@ namespace OpenVic {
 			PopDeps const& pop_deps,
 			TypedSpan<pop_type_index_t, const PopType> pop_types,
 			TypedSpan<reform_index_t, const Reform> reforms
+		);
+
+		// Has to run after the states were generated
+		void apply_history_to_states(
+			ProvinceHistoryManager const& history_manager, Date date, BuildingTypeManager const& building_type_manager
 		);
 
 		void update_modifier_sums(const Date today, StaticModifierCache const& static_modifier_cache);
