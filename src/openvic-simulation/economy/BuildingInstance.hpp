@@ -3,6 +3,7 @@
 #include "openvic-simulation/core/object/Date.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
+#include "openvic-simulation/economy/ConstructionProject.hpp"
 #include "openvic-simulation/types/HasIdentifier.hpp"
 
 namespace OpenVic {
@@ -12,6 +13,7 @@ namespace OpenVic {
 	struct ProvinceInstance;
 
 	struct BuildingInstance : HasIdentifier { // used in the actual game
+		// Preparing is gathering the goods, the build time only starts counting with Expanding
 		enum class ExpansionState { CannotExpand, CanExpand, Preparing, Expanding };
 
 	private:
@@ -20,6 +22,7 @@ namespace OpenVic {
 		Date PROPERTY(start_date);
 		Date PROPERTY(end_date);
 		fixed_point_t PROPERTY(expansion_progress);
+		ConstructionProject PROPERTY(construction_project);
 
 		bool _can_expand() const;
 
@@ -29,11 +32,17 @@ namespace OpenVic {
 		BuildingInstance(BuildingType const& new_building_type, building_level_t new_level = building_level_t { 0 });
 		BuildingInstance(BuildingInstance&&) = default;
 
+		constexpr bool is_expansion_in_progress() const {
+			return expansion_state == ExpansionState::Preparing || expansion_state == ExpansionState::Expanding;
+		}
+
 		bool expand(
 			ModifierEffectCache const& modifier_effect_cache,
 			CountryInstance& actor,
 			ProvinceInstance const& location
 		);
+		// The goods and money spent on it are lost
+		void cancel_expansion();
 		void update_gamestate(Date today);
 		void tick(Date today);
 		void set_level(const building_level_t new_level);
