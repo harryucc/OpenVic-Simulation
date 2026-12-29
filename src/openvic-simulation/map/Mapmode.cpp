@@ -265,7 +265,35 @@ bool MapmodeManager::setup_mapmodes(MapDefinition const& map_definition, Buildin
 	ret &= add_mapmode("mapmode_colonial", Mapmode::ERROR_MAPMODE.get_colour_func(), "MAPMODE_7");
 	ret &= add_mapmode("mapmode_administrative", Mapmode::ERROR_MAPMODE.get_colour_func(), "MAPMODE_8");
 	ret &= add_mapmode("mapmode_recruitment", Mapmode::ERROR_MAPMODE.get_colour_func(), "MAPMODE_9");
-	ret &= add_mapmode("mapmode_national_focus", Mapmode::ERROR_MAPMODE.get_colour_func(), "MAPMODE_10");
+	// National focuses aren't implemented yet, so this shows the goals of AI countries instead
+	ret &= add_mapmode(
+		"mapmode_national_focus",
+		[](
+			MapInstance const& map_instance, ProvinceInstance const& province,
+			CountryInstance const* player_country, ProvinceInstance const* selected_province
+		) -> Mapmode::base_stripe_t {
+			if (province.province_definition.is_water()) {
+				return colour_argb_t::null();
+			}
+
+			CountryInstance const* owner = province.get_owner();
+			if (owner == nullptr || !owner->is_ai()) {
+				return DEFAULT_COLOUR_WHITE;
+			}
+
+			switch (owner->get_ai_state().goal) {
+				using enum ai_goal_t;
+			case BALANCED: return DEFAULT_COLOUR_GREY;
+			case INDUSTRY: return (0xE08A1E_argb).with_alpha(ALPHA_VALUE);
+			case MILITARY: return (0xC0282D_argb).with_alpha(ALPHA_VALUE);
+			case LEARNING: return (0x2F6FD0_argb).with_alpha(ALPHA_VALUE);
+			case WELFARE:  return (0x3C9A4A_argb).with_alpha(ALPHA_VALUE);
+			case SAVINGS:  return (0xE6CF3A_argb).with_alpha(ALPHA_VALUE);
+			}
+			return DEFAULT_COLOUR_GREY;
+		},
+		"MAPMODE_10"
+	);
 	ret &= add_mapmode("mapmode_rgo", get_colour_mapmode(&ProvinceInstance::get_rgo_good), "MAPMODE_11");
 	ret &= add_mapmode(
 		"mapmode_population",

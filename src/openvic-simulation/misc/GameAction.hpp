@@ -9,6 +9,7 @@
 
 #include <type_safe/strong_typedef.hpp>
 
+#include "openvic-simulation/ai/AIGoal.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/population/PopIdInProvince.hpp"
 #include "openvic-simulation/types/TypedIndices.hpp"
@@ -70,6 +71,7 @@ X(tick, std::monostate) \
 X(set_pause, bool) \
 X(set_speed, int64_t) \
 X(set_ai, country_index_t, bool) \
+X(set_ai_goal, country_index_t, ai_goal_t) \
 X(expand_province_building, country_index_t, province_index_t, province_building_index_t) \
 X(set_strata_tax, country_index_t, strata_index_t, fixed_point_t) \
 X(set_army_spending, country_index_t, fixed_point_t) \

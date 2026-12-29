@@ -242,6 +242,8 @@ CountryInstance::CountryInstance(
 	has_import_subsidies{[this](DependencyTracker& tracker)->bool {
 		return effective_tariff_rate.get(tracker) < 0;
 	}} {
+	ai_state.personality = ai_personality_t::generate(type_safe::get(index));
+
 	modifier_sum.set_this_source(this);
 	// Exclude PROVINCE (local) modifier effects from the country's modifier sum
 	modifier_sum.set_this_excluded_targets(ModifierEffect::target_t::PROVINCE);

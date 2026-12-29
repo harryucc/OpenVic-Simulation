@@ -15,6 +15,7 @@ InstanceManager::InstanceManager(
 ) : thread_pool { today },
 	definition_manager { new_definition_manager },
 	game_action_manager { *this },
+	country_ai_manager { *this, game_action_manager },
 	game_rules_manager { new_game_rules_manager },
 	good_instance_manager {
 		new_definition_manager.get_economy_manager().get_good_definition_manager(),
@@ -183,11 +184,12 @@ void InstanceManager::update_gamestate() {
 	if (tick_durations.provinces > tick_clock_t::duration::zero()) {
 		using std::chrono::duration_cast, std::chrono::milliseconds;
 		SPDLOG_INFO(
-			"Timings for {} in ms: countries {}, provinces {}, market {}, gamestate {}, interface {}",
+			"Timings for {} in ms: countries {}, provinces {}, market {}, ai {}, gamestate {}, interface {}",
 			today,
 			duration_cast<milliseconds>(tick_durations.countries).count(),
 			duration_cast<milliseconds>(tick_durations.provinces).count(),
 			duration_cast<milliseconds>(tick_durations.market).count(),
+			duration_cast<milliseconds>(tick_durations.ai).count(),
 			duration_cast<milliseconds>(tick_durations.gamestate).count(),
 			duration_cast<milliseconds>(tick_clock_t::now() - callback_start).count()
 		);
@@ -242,13 +244,18 @@ void InstanceManager::run_tick_work() {
 		market_instance.record_price_history();
 	}
 
+	const tick_clock_t::time_point ai_start = tick_clock_t::now();
+	country_ai_manager.tick(today);
+	const tick_clock_t::time_point ai_done = tick_clock_t::now();
+
 	calculate_gamestate();
 
 	tick_durations = {
 		.countries = countries_done - start,
 		.provinces = provinces_done - countries_done,
 		.market = market_done - provinces_done,
-		.gamestate = tick_clock_t::now() - market_done
+		.ai = ai_done - ai_start,
+		.gamestate = (tick_clock_t::now() - ai_done) + (ai_start - market_done)
 	};
 }
 
