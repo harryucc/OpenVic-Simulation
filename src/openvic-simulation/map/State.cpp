@@ -110,7 +110,7 @@ void State::update_gamestate(const Date today) {
 		workforce_scalar = min_workforce_scalar;
 	} else {
 		workforce_scalar = std::clamp(
-			fp::from_fraction(potential_workforce_in_state / 100 * 400, potential_employment_in_state),
+			fp::from_fraction(potential_workforce_in_state * 4, potential_employment_in_state),
 			min_workforce_scalar, max_workforce_scalar
 		);
 	}

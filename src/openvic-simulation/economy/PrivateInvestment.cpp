@@ -15,6 +15,7 @@
 #include "openvic-simulation/economy/trading/MarketInstance.hpp"
 #include "openvic-simulation/map/ProvinceInstance.hpp"
 #include "openvic-simulation/map/State.hpp"
+#include "openvic-simulation/population/FactoryRecruitment.hpp"
 #include "openvic-simulation/population/Pop.hpp"
 #include "openvic-simulation/population/PopType.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
@@ -98,13 +99,9 @@ std::optional<factory_project_t> OpenVic::find_best_factory_project(
 		for (candidate_t const& candidate : candidates) {
 			ProductionType const& production_type = *candidate.building_type.production_type;
 			// There is no point in building a factory which would stay empty, or only take workers from another one
-			int64_t unemployed_count = 0;
-			for (Job const& job : production_type.get_jobs()) {
-				unemployed_count += type_safe::get(state->get_unemployed_pops_by_type()[job.pop_type_index]);
-			}
 			const fixed_point_t expected_employment = std::min(
 				fp::from_fraction(
-					unemployed_count, static_cast<int64_t>(type_safe::get(production_type.base_workforce_size))
+					count_potential_factory_workers(*state, production_type), static_cast<int64_t>(type_safe::get(production_type.base_workforce_size))
 				),
 				fixed_point_t::_1
 			);

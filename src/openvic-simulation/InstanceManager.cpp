@@ -5,6 +5,7 @@
 #include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
 #include "openvic-simulation/economy/PrivateInvestment.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
+#include "openvic-simulation/population/FactoryRecruitment.hpp"
 #include "openvic-simulation/population/SocialMobility.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
 
@@ -277,6 +278,7 @@ void InstanceManager::run_tick_work() {
 		today
 	);
 	tick_social_mobility(map_instance, definition_manager.get_pop_manager(), pop_deps, today);
+	tick_factory_recruitment(map_instance, definition_manager.get_pop_manager(), pop_deps, today);
 
 	calculate_gamestate();
 

@@ -165,6 +165,9 @@ namespace OpenVic {
 		StateSet(Region const& new_region);
 
 		size_t get_state_count() const;
+		[[nodiscard]] states_t& get_mutable_states() {
+			return states;
+		}
 
 		void state_tick(
 			Date today,
