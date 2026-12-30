@@ -24,14 +24,15 @@ void ThreadPool::loop_until_cancelled(
 	ModifierEffectCache const& modifier_effect_cache,
 	PopsDefines const& pop_defines,
 	ProductionTypeManager const& production_type_manager,
-	forwardable_span<const CountryInstance> country_keys,
+	forwardable_span<CountryInstance> countries,
 	const good_index_t good_count,
 	const strata_index_t strata_count
 ) {
 	memory::FixedVector<char, good_index_t> reusable_goods_mask { good_count, {} };
 
-	memory::FixedVector<fixed_point_t, country_index_t> reusable_country_map_0 { country_index_t(country_keys.size()), fixed_point_t::_0 };
-	memory::FixedVector<fixed_point_t, country_index_t> reusable_country_map_1 { country_index_t(country_keys.size()), fixed_point_t::_0 };
+	memory::FixedVector<fixed_point_t, country_index_t> reusable_country_map_0 { country_index_t(countries.size()), fixed_point_t::_0 };
+	memory::FixedVector<fixed_point_t, country_index_t> reusable_country_map_1 { country_index_t(countries.size()), fixed_point_t::_0 };
+	memory::FixedVector<fixed_point_t, country_index_t> net_exports_per_country { country_index_t(countries.size()), fixed_point_t::_0 };
 
 	static constexpr std::size_t VECTOR_COUNT = std::max(
 		GoodMarket::VECTORS_FOR_EXECUTE_ORDERS,
@@ -80,8 +81,15 @@ void ThreadPool::loop_until_cancelled(
 						good.execute_orders(
 							reusable_country_map_0,
 							reusable_country_map_1,
+							net_exports_per_country,
 							reusable_vectors_span.first<GoodMarket::VECTORS_FOR_EXECUTE_ORDERS>()
 						);
+
+						for (CountryInstance& country : countries) {
+							fixed_point_t& net_exports = net_exports_per_country[country.index];
+							country.report_net_exports(good.good_definition.index, net_exports);
+							net_exports = 0;
+						}
 					}
 				}
 				break;

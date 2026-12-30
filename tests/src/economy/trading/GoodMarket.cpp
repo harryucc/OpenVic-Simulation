@@ -113,10 +113,12 @@ TEST_CASE("GoodMarket no trading when good isn't available", "[GoodMarket]") {
 
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0 {};
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_1 {};
+	TypedSpan<country_index_t, fixed_point_t> net_exports_per_country {};
 	std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
 	good_market.execute_orders(
 		reusable_country_map_0,
 		reusable_country_map_1,
+		net_exports_per_country,
 		reusable_vectors
 	);
 
@@ -196,10 +198,12 @@ TEST_CASE("GoodMarket seller never sells more than it offered", "[GoodMarket]") 
 
 		TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0 {};
 		TypedSpan<country_index_t, fixed_point_t> reusable_country_map_1 {};
+		TypedSpan<country_index_t, fixed_point_t> net_exports_per_country {};
 		std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
 		good_market.execute_orders(
 			reusable_country_map_0,
 			reusable_country_map_1,
+			net_exports_per_country,
 			reusable_vectors
 		);
 
@@ -247,9 +251,9 @@ TEST_CASE("GoodMarket fully supplies tens of thousands of buyers when supply mat
 
 	good_market.add_market_sell_order({ std::nullopt, supply, nullptr, Trader::after_sell });
 
-	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0 {}, reusable_country_map_1 {};
+	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0 {}, reusable_country_map_1 {}, net_exports_per_country {};
 	std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
-	good_market.execute_orders(reusable_country_map_0, reusable_country_map_1, reusable_vectors);
+	good_market.execute_orders(reusable_country_map_0, reusable_country_map_1, net_exports_per_country, reusable_vectors);
 
 	size_t wrong_quantities = 0;
 	for (size_t i = 0; i < BUYER_COUNT; ++i) {
@@ -260,4 +264,52 @@ TEST_CASE("GoodMarket fully supplies tens of thousands of buyers when supply mat
 	}
 	CHECK(wrong_quantities == 0);
 	CHECK(good_market.get_quantity_traded_yesterday() == supply);
+}
+
+TEST_CASE("GoodMarket reports net exports per country", "[GoodMarket]") {
+	static constexpr size_t COUNTRY_COUNT = 3;
+	const country_index_t exporter { 0 }, importer { 1 };
+
+	struct NetExportsCase {
+		fixed_point_t exporter_supply;
+		fixed_point_t exporter_demand;
+		fixed_point_t importer_supply;
+		fixed_point_t importer_demand;
+		fixed_point_t expected_net_exports;
+	};
+
+	const std::array<NetExportsCase, 3> cases { {
+		{ 10, 4, 2, 8, 6 }, // everything is sold
+		{ 20, 4, 2, 8, 6 }, // some supply stays unsold, which isn't an export
+		{ 20, 4, 8, 8, 0 } // both countries supply themselves
+	} };
+
+	for (NetExportsCase const& test_case : cases) {
+		GoodMarket good_market { game_rules_manager, available_good_definition };
+
+		const auto add_orders = [&good_market](
+			const country_index_t country, const fixed_point_t supply, const fixed_point_t demand
+		) -> void {
+			static constexpr auto ignore_buy = [](void*, BuyResult const&) -> void {};
+			static constexpr auto ignore_sell = [](void*, SellResult const&, memory::vector<fixed_point_t>&) -> void {};
+			good_market.add_market_sell_order({ country, supply, nullptr, ignore_sell });
+			good_market.add_buy_up_to_order({ country, demand, fixed_point_t(1000), nullptr, ignore_buy });
+		};
+		add_orders(exporter, test_case.exporter_supply, test_case.exporter_demand);
+		add_orders(importer, test_case.importer_supply, test_case.importer_demand);
+
+		std::array<fixed_point_t, COUNTRY_COUNT> country_map_0 {}, country_map_1 {}, net_exports {};
+		std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
+		good_market.execute_orders(
+			TypedSpan<country_index_t, fixed_point_t> { country_map_0 },
+			TypedSpan<country_index_t, fixed_point_t> { country_map_1 },
+			TypedSpan<country_index_t, fixed_point_t> { net_exports },
+			reusable_vectors
+		);
+
+		const fixed_point_t tolerance = fixed_point_t::_0_01;
+		CHECK((net_exports[0] - test_case.expected_net_exports).abs() < tolerance);
+		CHECK((net_exports[1] + test_case.expected_net_exports).abs() < tolerance);
+		CHECK(net_exports[2] == 0);
+	}
 }
