@@ -68,7 +68,7 @@ namespace {
 		fixed_point_t get_pop_cash() {
 			fixed_point_t cash = 0;
 			for (Pop const& pop : province.get_mutable_pops()) {
-				cash += pop.get_cash().get_copy_of_value();
+				cash += pop.get_cash().get_copy_of_value() + pop.get_savings();
 			}
 			return cash;
 		}
@@ -188,13 +188,13 @@ TEST_CASE("Capitalists build a factory and railroads with their own money", "[ec
 
 	Pop& capitalists = *world.find_pop("capitalists");
 	capitalists.add_import_subsidies(5000);
-	const fixed_point_t cash = capitalists.get_cash().get_copy_of_value();
+	const fixed_point_t cash = world.get_pop_cash();
 	world.run_months(1);
 	FactoryProducer const* const mill = world.state.get_factory(steel_mill);
 	REQUIRE(mill != nullptr);
 	CHECK(mill->building.get_sponsor() == project_sponsor_t::CAPITALISTS);
 	// What they paid is in the factory and in the treasury, which hasn't bought anything as nobody sells iron
-	const fixed_point_t paid = cash - capitalists.get_cash().get_copy_of_value();
+	const fixed_point_t paid = cash - world.get_pop_cash();
 	CHECK(paid > 0);
 	CHECK(world.country.get_cash_stockpile().load() + mill->get_budget() == paid);
 
@@ -230,4 +230,60 @@ TEST_CASE("Capitalists keep what they need and respect planned economies", "[eco
 	poor.run_months(3, 1000);
 	CHECK_FALSE(poor.is_capitalist_project_started());
 	CHECK(capitalists.get_cash().get_copy_of_value() == 700);
+}
+
+TEST_CASE("Capitalists save up for something they can't afford yet", "[economy][capitalists]") {
+	CapitalistWorld world { CAPITALISTS_AND_WORKERS };
+	Pop& capitalists = *world.find_pop("capitalists");
+	// They keep 750 and nothing costs less than 1
+	capitalists.add_import_subsidies(750 - capitalists.get_cash().get_copy_of_value() + fixed_point_t::_0_50);
+	world.run_months(1);
+	CHECK_FALSE(world.is_capitalist_project_started());
+	CHECK(capitalists.get_cash().get_copy_of_value() == 750);
+	CHECK(capitalists.get_savings() == fixed_point_t::_0_50);
+
+	capitalists.add_import_subsidies(1);
+	world.run_months(1);
+	CHECK(world.is_capitalist_project_started());
+	CHECK(capitalists.get_savings() < 1);
+}
+
+TEST_CASE("Rich landowners buy shares when there are capitalists", "[economy][capitalists]") {
+	static constexpr std::string_view POPS =
+		"craftsmen = { culture = culture religion = faith size = 3000 } "
+		"aristocrats = { culture = culture religion = faith size = 1000 } ";
+	const memory::string with_capitalist =
+		memory::string { POPS } + "capitalists = { culture = culture religion = faith size = 10 }";
+
+	CapitalistWorld world { with_capitalist };
+	world.find_pop("aristocrats")->add_import_subsidies(5000);
+	const fixed_point_t money = world.get_pop_cash() + world.country.get_cash_stockpile().load();
+	world.run_months(1);
+	FactoryProducer const* const mill = world.state.get_factories().empty() ? nullptr : world.state.get_factories()[0].get();
+	REQUIRE(mill != nullptr);
+	CHECK(mill->building.get_sponsor() == project_sponsor_t::CAPITALISTS);
+	CHECK(world.get_pop_cash() + world.country.get_cash_stockpile().load() + mill->get_budget() == money);
+	CHECK(world.find_pop("aristocrats")->get_cash().get_copy_of_value() > 2000);
+
+	CapitalistWorld planned { with_capitalist, PLANNED };
+	planned.find_pop("aristocrats")->add_import_subsidies(5000);
+	planned.run_months(2);
+	CHECK(planned.find_pop("aristocrats")->get_savings() == 0);
+	CHECK_FALSE(planned.is_capitalist_project_started());
+}
+
+TEST_CASE("Capitalists accept a factory which is partly empty at first", "[economy][capitalists]") {
+	const auto has_factory_project = [](std::string_view pops, const project_sponsor_t sponsor) -> bool {
+		CapitalistWorld world { pops, sponsor == project_sponsor_t::CAPITALISTS ? LAISSEZ_FAIRE : PLANNED };
+		return find_best_factory_project(
+			world.country, 1000000, world.definitions->get_economy_manager().get_building_type_manager(),
+			world.instance->get_market_instance(), sponsor
+		).has_value();
+	};
+	// A steel mill has 1000 workers
+	static constexpr std::string_view FEW = "craftsmen = { culture = culture religion = faith size = 300 }";
+	static constexpr std::string_view TOO_FEW = "craftsmen = { culture = culture religion = faith size = 100 }";
+	CHECK(has_factory_project(FEW, project_sponsor_t::CAPITALISTS));
+	CHECK_FALSE(has_factory_project(FEW, project_sponsor_t::GOVERNMENT));
+	CHECK_FALSE(has_factory_project(TOO_FEW, project_sponsor_t::CAPITALISTS));
 }
