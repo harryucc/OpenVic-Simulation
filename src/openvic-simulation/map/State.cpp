@@ -105,7 +105,7 @@ void State::update_gamestate(const Date today) {
 
 	fixed_point_t workforce_scalar;
 	constexpr fixed_point_t min_workforce_scalar = fixed_point_t::_0_20;
-	constexpr fixed_point_t max_workforce_scalar = 4;
+	constexpr fixed_point_t max_workforce_scalar = MAX_INDUSTRIAL_POWER_PER_LEVEL;
 	if (potential_employment_in_state <= 0) {
 		workforce_scalar = min_workforce_scalar;
 	} else {
