@@ -41,6 +41,8 @@ namespace OpenVic {
 		friend struct StateManager;
 
 		static constexpr size_t MAX_FACTORY_COUNT = 8;
+		// What a factory level adds to the industrial power, once the state has enough workers for all of its levels
+		static constexpr int32_t MAX_INDUSTRIAL_POWER_PER_LEVEL = 4;
 
 	private:
 		CountryInstance* previous_country_ptr = nullptr;

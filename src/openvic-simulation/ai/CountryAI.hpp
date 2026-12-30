@@ -90,7 +90,6 @@ namespace OpenVic {
 		void update_construction(CountryInstance& country) const;
 		// Returns false if there is no factory worth building or expanding
 		bool try_build_factory(CountryInstance& country, fixed_point_t spare_cash) const;
-		void update_leaders(CountryInstance& country) const;
 
 	public:
 		CountryAIManager(InstanceManager& new_instance_manager, GameActionManager const& new_game_action_manager);

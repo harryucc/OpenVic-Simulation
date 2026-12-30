@@ -196,6 +196,8 @@ TEST_CASE("The player can build, expand, manage and destroy factories", "[econom
 		world.trade_and_tick(1000, 1000);
 	}
 	CHECK(world.get_mill().get_total_employee_count() == 1000);
+	const fixed_point_t industrial_power = world.player.get_industrial_power_untracked();
+	CHECK(industrial_power == State::MAX_INDUSTRIAL_POWER_PER_LEVEL);
 
 	REQUIRE(actions.execute_game_action(expand_factory_argument_t { country, province, type }));
 	CHECK_FALSE(actions.execute_game_action(expand_factory_argument_t { country, province, type }));
@@ -203,6 +205,7 @@ TEST_CASE("The player can build, expand, manage and destroy factories", "[econom
 		world.trade_and_tick(1000, 1000);
 	}
 	CHECK(world.get_mill().building.get_level() == building_level_t(2));
+	CHECK(world.player.get_industrial_power_untracked() == industrial_power * 2);
 
 	REQUIRE(actions.execute_game_action(set_factory_priority_argument_t { country, province, type, 9 }));
 	CHECK(world.get_mill().get_hiring_priority() == FactoryProducer::MAX_HIRING_PRIORITY);
