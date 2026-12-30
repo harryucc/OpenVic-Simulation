@@ -120,13 +120,10 @@ namespace OpenVic {
 
 	#define DEF(VALUE) RuleDefinition::Define<#VALUE>(VALUE)
 
+	// Victoria 2's files leave out most of what isn't allowed, so an unspecified rule is normal and not worth a warning
 	#define RESOLVE_DEFAULT_FALSE(METHOD_NAME, FIELD) \
 	bool METHOD_NAME() const { \
-		const bool is_true = FIELD == OptionalBool::TRUE; \
-		if (FIELD == OptionalBool::UNSPECIFIED) { \
-			spdlog::warn_s("{} is not specified, returning {}.", #FIELD, is_true); \
-		} \
-		return is_true; \
+		return FIELD == OptionalBool::TRUE; \
 	}
 
 	[[nodiscard]] OptionalBool merge_rule(OptionalBool current, OptionalBool other, std::string_view name) {

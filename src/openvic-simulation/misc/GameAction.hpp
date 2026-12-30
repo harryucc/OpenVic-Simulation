@@ -110,6 +110,7 @@ X(offer_peace, country_index_t, unique_id_t, country_index_t, peace_terms_t) \
 X(answer_peace_offer, country_index_t, unique_id_t, country_index_t, bool) \
 X(start_ship_construction, country_index_t, ship_type_index_t, province_index_t) \
 X(cancel_unit_recruitment, country_index_t, unique_id_t) \
+X(assign_leader, country_index_t, unique_id_t, unique_id_t) \
 X(diplomatic_action, country_index_t, country_index_t, diplomatic_action_t, country_index_t) \
 X(set_influence_priority, country_index_t, country_index_t, uint8_t) \
 X(propose_deal, country_index_t, country_index_t, deal_t) \
