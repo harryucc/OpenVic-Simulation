@@ -1088,3 +1088,71 @@ bool UnitInstanceManager::create_leader(
 
 	return true;
 }
+
+bool UnitInstanceManager::assign_leader(CountryInstance const& country, unique_id_t leader_id, unique_id_t group_id) {
+	LeaderInstance* const leader = get_leader_instance_by_unique_id(leader_id);
+	if (leader == nullptr || leader->country != country) {
+		return false;
+	}
+	if (group_id == unique_id_t { 0 }) {
+		return leader->unit_instance_group != nullptr && leader->unit_instance_group->set_leader(nullptr);
+	}
+	UnitInstanceGroup* const group = get_group_of(country, group_id);
+	return group != nullptr && group->branch == leader->branch && group->leader != leader && group->set_leader(leader);
+}
+
+template<unit_branch_t Branch>
+void UnitInstanceManager::update_leaders(CountryInstance& country, const Date today) {
+	const auto& groups = country.get_unit_instance_groups<Branch>();
+	const auto& leaders = country.get_leaders<Branch>();
+
+	// One a day at most
+	const fixed_point_t cost = military_defines.get_leader_recruit_cost();
+	if (
+		(country.is_ai() || country.get_auto_create_leaders()) && leaders.size() < groups.size() && cost > 0
+		&& country.get_leadership_point_stockpile() >= cost
+	) {
+		create_leader(country, Branch, today);
+	}
+
+	if (!country.is_ai() && !country.get_auto_assign_leaders()) {
+		return;
+	}
+
+	memory::vector<LeaderInstance*> free_leaders;
+	for (LeaderInstance& leader : leaders) {
+		if (leader.unit_instance_group == nullptr && leader.can_be_used) {
+			free_leaders.push_back(&leader);
+		}
+	}
+	if (free_leaders.empty()) {
+		return;
+	}
+	memory::vector<UnitInstanceGroup*> groups_without_leader;
+	for (UnitInstanceGroup& group : groups) {
+		if (group.leader == nullptr) {
+			groups_without_leader.push_back(&group);
+		}
+	}
+
+	// The most famous leaders get the biggest groups
+	std::stable_sort(
+		free_leaders.begin(), free_leaders.end(), [](LeaderInstance const* left, LeaderInstance const* right) -> bool {
+			return left->get_prestige() > right->get_prestige();
+		}
+	);
+	std::stable_sort(
+		groups_without_leader.begin(), groups_without_leader.end(),
+		[](UnitInstanceGroup const* left, UnitInstanceGroup const* right) -> bool {
+			return left->get_unit_count() > right->get_unit_count();
+		}
+	);
+	for (size_t index = 0; index < std::min(free_leaders.size(), groups_without_leader.size()); ++index) {
+		groups_without_leader[index]->set_leader(free_leaders[index]);
+	}
+}
+
+void UnitInstanceManager::update_leaders(CountryInstance& country, const Date today) {
+	update_leaders<unit_branch_t::LAND>(country, today);
+	update_leaders<unit_branch_t::NAVAL>(country, today);
+}

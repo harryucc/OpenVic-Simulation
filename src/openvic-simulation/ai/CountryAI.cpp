@@ -399,23 +399,6 @@ bool CountryAIManager::try_build_factory(CountryInstance& country, const fixed_p
 		);
 }
 
-void CountryAIManager::update_leaders(CountryInstance& country) const {
-	if (country.get_create_leader_count() < 1) {
-		return;
-	}
-
-	using enum unit_branch_t;
-	unit_branch_t branch = INVALID_BRANCH;
-	if (country.get_general_count() < country.get_army_count()) {
-		branch = LAND;
-	} else if (country.get_admiral_count() < country.get_navy_count()) {
-		branch = NAVAL;
-	} else {
-		return;
-	}
-	game_action_manager.execute_game_action(create_leader_argument_t { country.index, branch });
-}
-
 void CountryAIManager::tick(const Date today) {
 	static constexpr uint32_t DAYS_BETWEEN_UPDATES = 30;
 
@@ -453,7 +436,6 @@ void CountryAIManager::tick(const Date today) {
 					|| country.get_was_social_budget_cut_yesterday()
 			});
 			update_construction(country);
-			update_leaders(country);
 		}
 
 		if (needs_goal || is_update_day) {
