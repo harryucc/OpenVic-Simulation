@@ -328,6 +328,37 @@ static void invest(
 	}
 }
 
+// Shows whether capitalists are getting anywhere even when none of them can afford to build something yet
+static void log_monthly_summary(
+	CountryInstanceManager& country_instance_manager, MarketInstance const& market_instance, const Date today
+) {
+	int64_t people = 0;
+	size_t investor_count = 0, ongoing_count = 0;
+	fixed_point_t cash = 0, spare_cash = 0;
+	for (CountryInstance const& country : country_instance_manager.get_country_instances()) {
+		for (State const* const state : country.get_states()) {
+			for (auto const& pops : state->get_pops_cache_by_type()) {
+				if (pops.empty() || !pops.front().get().get_type().can_invest) {
+					continue;
+				}
+				for (Pop const& pop : pops) {
+					people += type_safe::get(pop.get_size());
+					cash += pop.get_cash().get_copy_of_value();
+				}
+			}
+		}
+		for (investor_t const& investor : find_investors(country, market_instance)) {
+			++investor_count;
+			spare_cash += investor.spare_cash;
+		}
+		ongoing_count += count_ongoing_private_projects(country);
+	}
+	SPDLOG_INFO(
+		"Capitalists worldwide on {}: {} people with {} money, {} groups can spare {}, {} projects under construction",
+		today, people, cash, investor_count, spare_cash, ongoing_count
+	);
+}
+
 void OpenVic::tick_private_investment(
 	CountryInstanceManager& country_instance_manager,
 	BuildingTypeManager const& building_type_manager,
@@ -341,5 +372,9 @@ void OpenVic::tick_private_investment(
 		if (offset % DAYS_BETWEEN_INVESTMENTS == 0 && country.exists() && !country.is_rebel_country()) {
 			invest(country, building_type_manager, market_instance, modifier_effect_cache, today);
 		}
+	}
+
+	if (static_cast<int64_t>((today - Date {}).to_int()) % DAYS_BETWEEN_INVESTMENTS == 0) {
+		log_monthly_summary(country_instance_manager, market_instance, today);
 	}
 }

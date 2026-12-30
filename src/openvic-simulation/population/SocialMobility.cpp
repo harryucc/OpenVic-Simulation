@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 
+#include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/FixedPoint/Math.hpp"
 #include "openvic-simulation/core/random/RandomGenerator.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
@@ -69,6 +71,7 @@ static void promote_pops_in_province(
 		return;
 	}
 
+	memory::vector<std::reference_wrapper<Pop>> pops;
 	for (PopType const& target : pop_manager.get_pop_types()) {
 		if (!target.can_invest) {
 			continue;
@@ -83,8 +86,13 @@ static void promote_pops_in_province(
 				? *state_capital
 				: province;
 
-		// Pops which are added meanwhile already have the target type, and so are skipped
+		// Adding a pop to a colony invalidates its end but not its elements, so a loop over the colony itself could run past
+		// the end. That's why the pops are collected first.
+		pops.clear();
 		for (Pop& pop : province.get_mutable_pops()) {
+			pops.push_back(pop);
+		}
+		for (Pop& pop : pops) {
 			const fixed_point_t share =
 				calculate_monthly_promotion_share(pop, target, calculate_days_of_wealth(pop, daily_needs_cost));
 			if (share <= 0) {

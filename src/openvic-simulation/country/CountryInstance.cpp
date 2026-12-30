@@ -820,13 +820,17 @@ void CountryInstance::add_to_cash_stockpile(const fixed_point_t money) {
 
 void CountryInstance::pay_factory_subsidies() {
 	factory_subsidies_spending_yesterday = 0;
-	if (!rule_set.may_subsidise_factory_domestically()) {
-		return;
-	}
 	for (State* const state : states) {
 		for (memory::unique_ptr<FactoryProducer> const& factory : state->get_factories()) {
+			if (!factory->is_subsidised()) {
+				continue;
+			}
+			// Only asked when it matters, as the rule logs a warning for every country whose laws don't mention it
+			if (!rule_set.may_subsidise_factory_domestically()) {
+				return;
+			}
 			const fixed_point_t money = std::min(factory->get_subsidy_needed(), cash_stockpile.load());
-			if (factory->is_subsidised() && money > 0) {
+			if (money > 0) {
 				factory->add_subsidies(money);
 				cash_stockpile -= money;
 				factory_subsidies_spending_yesterday += money;
