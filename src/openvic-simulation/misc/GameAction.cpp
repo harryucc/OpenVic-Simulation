@@ -381,6 +381,14 @@ bool GameActionManager::VariantVisitor::operator() (set_use_leader_argument_t co
 	return old_use != leader->get_can_be_used();
 }
 
+// Group id 0 takes the leader away from the group they lead
+bool GameActionManager::VariantVisitor::operator() (assign_leader_argument_t const& argument) const {
+	const auto [country_index, leader_id, group_id] = argument;
+	return instance_manager.get_unit_instance_manager().assign_leader(
+		instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index), leader_id, group_id
+	);
+}
+
 bool GameActionManager::VariantVisitor::operator() (set_auto_create_leaders_argument_t const& argument) const {
 	const auto [country_index, new_should_auto_create] = argument;
 	CountryInstance& country = instance_manager.get_country_instance_manager().get_country_instance_by_index(country_index);

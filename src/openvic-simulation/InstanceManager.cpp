@@ -253,6 +253,9 @@ void InstanceManager::run_tick_work() {
 	unit_instance_manager.tick(map_instance, today);
 	battle_manager.tick();
 	recruitment_manager.tick(today);
+	for (CountryInstance& country : country_instance_manager.get_country_instances()) {
+		unit_instance_manager.update_leaders(country, today);
+	}
 	war_manager.tick();
 
 	if (today.is_month_start()) {
