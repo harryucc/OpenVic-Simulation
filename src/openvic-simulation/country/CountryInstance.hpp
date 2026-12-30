@@ -467,6 +467,9 @@ namespace OpenVic {
 		[[nodiscard]] bool is_at_war() const;
 		[[nodiscard]] bool is_neighbour(CountryInstance const& country) const;
 		[[nodiscard]] bool may_build_in(const BuildingRestrictionCategory restriction_category, ProvinceInstance const& location) const;
+		[[nodiscard]] bool may_capitalists_build_in(
+			BuildingRestrictionCategory restriction_category, ProvinceInstance const& location
+		) const;
 
 		// Double-sided diplomacy functions
 

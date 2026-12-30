@@ -176,9 +176,10 @@ bool ProvinceInstance::remove_core(CountryInstance& core_to_remove, bool warn) {
 bool ProvinceInstance::expand_building(
 	ModifierEffectCache const& modifier_effect_cache,
 	const province_building_index_t index,
-	CountryInstance& actor
+	CountryInstance& actor,
+	const project_sponsor_t sponsor
 ) {
-	return buildings[index].expand(modifier_effect_cache, actor, *this);
+	return buildings[index].expand(modifier_effect_cache, actor, *this, sponsor);
 }
 
 bool ProvinceInstance::add_pop_vec(
@@ -200,6 +201,32 @@ bool ProvinceInstance::add_pop_vec(
 		spdlog::error_s("Trying to add pop vector to water province {}", *this);
 		return false;
 	}
+}
+
+void ProvinceInstance::add_people_from(
+	Pop& source, PopType const& new_type, const pop_size_t count, PopDeps const& pop_deps
+) {
+	for (Pop& pop : pops) {
+		if (
+			&pop != &source && pop.get_type() == new_type && pop.culture == source.culture && pop.religion == source.religion
+			&& type_safe::get(pop.get_size()) <= type_safe::get(new_type.max_size) - type_safe::get(count)
+		) {
+			pop.take_people_from(source, count);
+			return;
+		}
+	}
+
+	Pop& pop = *pops.emplace(
+		*this,
+		PopBase {
+			new_type, source.culture, source.religion, pop_size_t(0), source.get_militancy(), source.get_consciousness(),
+			source.get_rebel_type()
+		},
+		pop_deps,
+		++last_pop_id
+	);
+	pop.update_location_based_attributes();
+	pop.take_people_from(source, count);
 }
 
 size_t ProvinceInstance::get_pop_count() const {

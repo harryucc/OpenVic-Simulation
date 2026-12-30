@@ -86,21 +86,6 @@ fixed_point_t Pop::get_unemployment_fraction() const {
 }
 
 void Pop::setup_pop_test_values(TypedSpan<reform_index_t, const Reform> reforms) {
-	/* Returns +/- range% of size. */
-	const auto test_size = [this](int32_t range) -> pop_size_t {
-		return size * ((rand() % (2 * range + 1)) - range) / 100;
-	};
-
-	num_grown = test_size(5);
-	num_promoted = test_size(1);
-	num_demoted = test_size(1);
-	num_migrated_internal = test_size(3);
-	num_migrated_external = test_size(1);
-	num_migrated_colonial = test_size(2);
-
-	total_change =
-		num_grown + num_promoted + num_demoted + num_migrated_internal + num_migrated_external + num_migrated_colonial;
-
 	/* Generates a number between 0 and max (inclusive) and sets map[&key] to it if it's at least min. */
 	static auto fill_span_with_test_weights = [](std::span<fixed_point_t> span, int32_t min, int32_t max) -> void {
 		for (fixed_point_t& item : span) {
@@ -209,6 +194,56 @@ bool Pop::convert_to_equivalent() {
 	type = *equivalent;
 	reserve_needs_fulfilled_goods();
 	return true;
+}
+
+void Pop::take_people_from(Pop& source, const pop_size_t count) {
+	OV_ERR_FAIL_COND(&source == this || count <= 0 || count >= source.size);
+
+	const pop_size_t source_size = source.size;
+	const pop_size_t new_size = size + count;
+
+	const auto blend = [this, count, new_size](fixed_point_t& average, const fixed_point_t source_average) -> void {
+		average = fp::mul_div(average, size, new_size) + fp::mul_div(source_average, count, new_size);
+	};
+	blend(militancy, source.militancy);
+	blend(consciousness, source.consciousness);
+	blend(literacy, source.literacy);
+
+	const auto take_share = [count, source_size](fixed_point_t& source_total) -> fixed_point_t {
+		const fixed_point_t share = fp::mul_div(source_total, count, source_size);
+		source_total -= share;
+		return share;
+	};
+	const fixed_point_t cash_share = fp::mul_div(source.cash.get_copy_of_value(), count, source_size);
+	source.cash -= cash_share;
+	cash += cash_share;
+	savings += take_share(source.savings);
+
+	const auto take_shares = [&take_share](std::span<fixed_point_t> totals, std::span<fixed_point_t> source_totals) -> void {
+		for (size_t i = 0; i < totals.size(); ++i) {
+			totals[i] += take_share(source_totals[i]);
+		}
+	};
+	take_shares(supporter_equivalents_by_ideology, source.supporter_equivalents_by_ideology);
+	take_shares(supporter_equivalents_by_party_policy, source.supporter_equivalents_by_party_policy);
+	take_shares(supporter_equivalents_by_reform, source.supporter_equivalents_by_reform);
+	for (auto it = source.vote_equivalents_by_party.begin(); it != source.vote_equivalents_by_party.end(); ++it) {
+		vote_equivalents_by_party[it.key()] += take_share(it.value());
+	}
+
+	size = new_size;
+	num_promoted += count;
+	total_change += count;
+
+	source.size -= count;
+	source.employed = std::min(source.employed, source.size);
+	source.num_promoted -= count;
+	source.total_change -= count;
+}
+
+void Pop::clear_size_changes() {
+	total_change = num_grown = num_promoted = num_demoted = 0;
+	num_migrated_internal = num_migrated_external = num_migrated_colonial = 0;
 }
 
 void Pop::update_location_based_attributes() {

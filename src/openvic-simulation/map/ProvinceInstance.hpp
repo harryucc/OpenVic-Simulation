@@ -183,7 +183,8 @@ namespace OpenVic {
 		bool expand_building(
 			ModifierEffectCache const& modifier_effect_cache,
 			const province_building_index_t index,
-			CountryInstance& actor
+			CountryInstance& actor,
+			project_sponsor_t sponsor = project_sponsor_t::GOVERNMENT
 		);
 
 		bool add_pop_vec(
@@ -191,6 +192,9 @@ namespace OpenVic {
 			PopDeps const& pop_deps
 		);
 		size_t get_pop_count() const;
+		// Moves people with their share of the money and opinions to a pop of the new type in this province, which is
+		// created if there isn't one with the same culture and religion. The source can be in another province.
+		void add_people_from(Pop& source, PopType const& new_type, pop_size_t count, PopDeps const& pop_deps);
 
 		void update_modifier_sum(Date today, StaticModifierCache const& static_modifier_cache);
 		void update_country_modifier_sum();

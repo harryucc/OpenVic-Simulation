@@ -35,6 +35,7 @@ namespace OpenVic {
 
 	struct PopBase {
 		friend PopManager;
+		friend ProvinceInstance;
 
 	protected:
 		std::reference_wrapper<const PopType> PROPERTY_ACCESS(type, protected);
@@ -69,7 +70,8 @@ namespace OpenVic {
 		F(life_needs_expense) \
 		F(everyday_needs_expense) \
 		F(luxury_needs_expense) \
-		F(artisan_inputs_expense)
+		F(artisan_inputs_expense) \
+		F(investments_expense)
 
 	/* REQUIREMENTS:
 	 * POP-18, POP-19, POP-20, POP-21, POP-34, POP-35, POP-36, POP-37
@@ -103,7 +105,7 @@ namespace OpenVic {
 
 	private:
 
-		/* Last day's size change by source. */
+		/* Size change in the last month by source, negative if people left. See tick_social_mobility. */
 		pop_size_t PROPERTY(total_change, 0);
 		pop_size_t PROPERTY(num_grown, 0);
 		pop_size_t PROPERTY(num_promoted, 0); // TODO - detailed promotion/demotion info (what to)
@@ -208,6 +210,10 @@ namespace OpenVic {
 
 		void setup_pop_test_values(TypedSpan<reform_index_t, const Reform> reforms);
 		bool convert_to_equivalent();
+		// The people bring their share of the money, and the averages of this pop change accordingly.
+		// The source has to be larger than count, so that it doesn't become empty.
+		void take_people_from(Pop& source, pop_size_t count);
+		void clear_size_changes();
 		void update_location_based_attributes();
 
 		void update_gamestate(

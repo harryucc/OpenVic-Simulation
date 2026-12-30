@@ -130,8 +130,8 @@ fixed_point_t FactoryProducer::take_budget() {
 	return money;
 }
 
-bool FactoryProducer::start_construction(CountryInstance& actor) {
-	if (!building.start_expansion(actor)) {
+bool FactoryProducer::start_construction(CountryInstance& actor, const project_sponsor_t sponsor) {
+	if (!building.start_expansion(actor, sponsor)) {
 		return false;
 	}
 	construction_payer_nullable = &actor;
