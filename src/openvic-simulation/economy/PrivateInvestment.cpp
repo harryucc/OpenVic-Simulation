@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "openvic-simulation/core/memory/Formatting.hpp"
 #include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/FixedPoint/Math.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
@@ -25,6 +26,9 @@ using namespace OpenVic;
 static constexpr int32_t DAYS_BETWEEN_INVESTMENTS = 30;
 // Capitalists keep enough to live from until the next time they invest
 static constexpr int32_t DAYS_OF_NEEDS_TO_KEEP = 30;
+// Other rich pops are more careful, and only buy shares with a part of what they have above this
+static constexpr int32_t DAYS_OF_NEEDS_SHAREHOLDERS_KEEP = 60;
+static constexpr fixed_point_t SHAREHOLDER_SHARE = fixed_point_t::_0_50;
 static constexpr size_t MAX_NEW_PROJECTS = 3;
 // Prices change while the goods are bought, so that the treasury usually doesn't lose money on private projects
 static constexpr fixed_point_t GOODS_COST_MARGIN = fixed_point_t(11) / 10;
@@ -59,6 +63,10 @@ std::optional<factory_project_t> OpenVic::find_best_factory_project(
 	// Victoria 2's factories make a loss on many goods, a new one has to be worth the wait
 	static constexpr fixed_point_t MIN_PROFIT_MARGIN = fixed_point_t(20) / 100;
 	static constexpr fixed_point_t MIN_EMPLOYMENT_TO_EXPAND = fixed_point_t(90) / 100;
+	// Few countries start with enough free craftsmen for a whole factory. Capitalists also accept a small one, as it uses
+	// fewer inputs too, while governments have other things to spend money on.
+	const fixed_point_t min_expected_employment =
+		sponsor == project_sponsor_t::CAPITALISTS ? fixed_point_t(1) / 5 : fixed_point_t::_0_50;
 
 	// The factories which could be built somewhere, as looking at all of them in every state takes longer
 	struct candidate_t {
@@ -105,7 +113,7 @@ std::optional<factory_project_t> OpenVic::find_best_factory_project(
 				),
 				fixed_point_t::_1
 			);
-			if (expected_employment < fixed_point_t::_0_50) {
+			if (expected_employment < min_expected_employment) {
 				continue;
 			}
 
@@ -134,7 +142,7 @@ std::optional<factory_project_t> OpenVic::find_best_factory_project(
 namespace {
 	struct investor_t {
 		Pop& pop;
-		fixed_point_t spare_cash;
+		fixed_point_t savings;
 	};
 
 	struct railroad_project_t {
@@ -144,27 +152,65 @@ namespace {
 	};
 }
 
-static memory::vector<investor_t> find_investors(CountryInstance const& country, MarketInstance const& market_instance) {
-	memory::vector<investor_t> investors;
+template<typename Callback>
+static void for_each_own_pop(CountryInstance const& country, Callback callback) {
 	for (State* const state : country.get_states()) {
 		for (auto const& pops : state->get_pops_cache_by_type()) {
-			if (pops.empty() || !pops.front().get().get_type().can_invest) {
-				continue;
-			}
-			const fixed_point_t cash_to_keep_per_denominator =
-				calculate_daily_needs_cost(pops.front().get().get_type(), market_instance) * DAYS_OF_NEEDS_TO_KEEP;
 			for (Pop& pop : pops) {
-				if (pop.get_location().get_owner() != &country) {
-					continue;
-				}
-				const fixed_point_t spare_cash = pop.get_cash().get_copy_of_value()
-					- fp::mul_div(cash_to_keep_per_denominator, pop.get_size(), Pop::size_denominator);
-				if (spare_cash > 0) {
-					investors.push_back({ pop, spare_cash });
+				if (pop.get_location().get_owner() == &country) {
+					callback(pop);
 				}
 			}
 		}
 	}
+}
+
+static Strata const* find_strata_of_capitalists(CountryInstance const& country) {
+	Strata const* strata = nullptr;
+	for_each_own_pop(country, [&strata](Pop const& pop) -> void {
+		if (pop.get_type().can_invest) {
+			strata = &pop.get_type().strata;
+		}
+	});
+	return strata;
+}
+
+// Capitalists save everything they don't need to live, and other rich pops buy shares. What is saved can't be spent on needs,
+// so even capitalists who earn little can afford something after a while.
+static memory::vector<investor_t> collect_savings(CountryInstance const& country, MarketInstance const& market_instance) {
+	memory::vector<investor_t> investors;
+	Strata const* const strata = find_strata_of_capitalists(country);
+	if (strata == nullptr) {
+		return investors;
+	}
+	const bool may_invest = country.get_rule_set().pop_may_build_factory_domestically();
+
+	PopType const* last_type = nullptr;
+	fixed_point_t daily_needs_cost = 0;
+	for_each_own_pop(country, [&](Pop& pop) -> void {
+		PopType const& type = pop.get_type();
+		if (!type.can_invest && type.strata != *strata) {
+			return;
+		}
+		if (!may_invest) {
+			pop.withdraw_savings();
+			return;
+		}
+		if (last_type != &type) {
+			last_type = &type;
+			daily_needs_cost = calculate_daily_needs_cost(type, market_instance);
+		}
+		const fixed_point_t spare_cash = pop.get_cash().get_copy_of_value() - fp::mul_div(
+			daily_needs_cost * (type.can_invest ? DAYS_OF_NEEDS_TO_KEEP : DAYS_OF_NEEDS_SHAREHOLDERS_KEEP),
+			pop.get_size(), Pop::size_denominator
+		);
+		if (spare_cash > 0) {
+			pop.save_for_investment(type.can_invest ? spare_cash : spare_cash * SHAREHOLDER_SHARE);
+		}
+		if (pop.get_savings() > 0) {
+			investors.push_back({ pop, pop.get_savings() });
+		}
+	});
 	return investors;
 }
 
@@ -239,19 +285,19 @@ static size_t count_ongoing_private_projects(CountryInstance const& country) {
 	return count;
 }
 
-// Everyone pays the same part of what they can spare, and together exactly the cost
-static void collect_payments(memory::vector<investor_t>& investors, fixed_point_t total_spare_cash, fixed_point_t cost) {
+// Everyone pays the same part of their savings, and together exactly the cost
+static void collect_payments(memory::vector<investor_t>& investors, fixed_point_t total_savings, fixed_point_t cost) {
 	for (investor_t& investor : investors) {
-		if (cost <= 0 || total_spare_cash <= 0) {
+		if (cost <= 0 || total_savings <= 0) {
 			break;
 		}
-		const fixed_point_t payment = investor.spare_cash >= total_spare_cash
+		const fixed_point_t payment = investor.savings >= total_savings
 			? cost
-			: std::min(cost * (investor.spare_cash / total_spare_cash), investor.spare_cash);
-		total_spare_cash -= investor.spare_cash;
+			: std::min(cost * (investor.savings / total_savings), investor.savings);
+		total_savings -= investor.savings;
 		if (payment > 0) {
-			investor.pop.add_investments_expense(payment);
-			investor.spare_cash -= payment;
+			investor.pop.invest_savings(payment);
+			investor.savings -= payment;
 			cost -= payment;
 		}
 	}
@@ -266,7 +312,7 @@ static void invest(
 ) {
 	using enum project_sponsor_t;
 
-	memory::vector<investor_t> investors = find_investors(country, market_instance);
+	memory::vector<investor_t> investors = collect_savings(country, market_instance);
 	if (investors.empty()) {
 		return;
 	}
@@ -276,19 +322,19 @@ static void invest(
 	size_t ongoing_count = count_ongoing_private_projects(country);
 
 	for (size_t started = 0; started < MAX_NEW_PROJECTS && ongoing_count < max_ongoing_count; ++started, ++ongoing_count) {
-		fixed_point_t total_spare_cash = 0;
+		fixed_point_t total_savings = 0;
 		for (investor_t const& investor : investors) {
-			total_spare_cash += investor.spare_cash;
+			total_savings += investor.savings;
 		}
-		const fixed_point_t budget = total_spare_cash / GOODS_COST_MARGIN;
+		const fixed_point_t budget = total_savings / GOODS_COST_MARGIN;
 		const auto start = [&](const fixed_point_t cost, auto start_project) -> bool {
-			const fixed_point_t payment = std::min(cost * GOODS_COST_MARGIN, total_spare_cash);
+			const fixed_point_t payment = std::min(cost * GOODS_COST_MARGIN, total_savings);
 			country.add_to_cash_stockpile(payment);
 			if (!start_project()) {
 				country.add_to_cash_stockpile(-payment);
 				return false;
 			}
-			collect_payments(investors, total_spare_cash, payment);
+			collect_payments(investors, total_savings, payment);
 			return true;
 		};
 
@@ -325,35 +371,65 @@ static void invest(
 	}
 }
 
-// Shows whether capitalists are getting anywhere even when none of them can afford to build something yet
+// Shows whether capitalists are getting anywhere, and what they are waiting for in the most important countries
 static void log_monthly_summary(
-	CountryInstanceManager& country_instance_manager, MarketInstance const& market_instance, const Date today
+	CountryInstanceManager& country_instance_manager,
+	BuildingTypeManager const& building_type_manager,
+	MarketInstance const& market_instance,
+	ModifierEffectCache const& modifier_effect_cache,
+	const Date today
 ) {
-	int64_t people = 0;
-	size_t investor_count = 0, ongoing_count = 0;
-	fixed_point_t cash = 0, spare_cash = 0;
-	for (CountryInstance const& country : country_instance_manager.get_country_instances()) {
-		for (State const* const state : country.get_states()) {
-			for (auto const& pops : state->get_pops_cache_by_type()) {
-				if (pops.empty() || !pops.front().get().get_type().can_invest) {
-					continue;
-				}
-				for (Pop const& pop : pops) {
-					people += type_safe::get(pop.get_size());
-					cash += pop.get_cash().get_copy_of_value();
-				}
+	static constexpr fixed_point_t ANY_BUDGET = 1000000000;
+
+	struct totals_t {
+		int64_t people = 0;
+		fixed_point_t cash = 0, savings = 0, savings_of_others = 0;
+		size_t ongoing_count = 0;
+	};
+	const auto get_totals = [](CountryInstance const& country) -> totals_t {
+		totals_t totals {};
+		for_each_own_pop(country, [&totals](Pop const& pop) -> void {
+			if (pop.get_type().can_invest) {
+				totals.people += type_safe::get(pop.get_size());
+				totals.cash += pop.get_cash().get_copy_of_value();
+				totals.savings += pop.get_savings();
+			} else {
+				totals.savings_of_others += pop.get_savings();
 			}
-		}
-		for (investor_t const& investor : find_investors(country, market_instance)) {
-			++investor_count;
-			spare_cash += investor.spare_cash;
-		}
-		ongoing_count += count_ongoing_private_projects(country);
+		});
+		totals.ongoing_count = count_ongoing_private_projects(country);
+		return totals;
+	};
+
+	totals_t world {};
+	for (CountryInstance const& country : country_instance_manager.get_country_instances()) {
+		const totals_t totals = get_totals(country);
+		world.people += totals.people;
+		world.cash += totals.cash;
+		world.savings += totals.savings;
+		world.savings_of_others += totals.savings_of_others;
+		world.ongoing_count += totals.ongoing_count;
 	}
 	SPDLOG_INFO(
-		"Capitalists worldwide on {}: {} people with {} money, {} groups can spare {}, {} projects under construction",
-		today, people, cash, investor_count, spare_cash, ongoing_count
+		"Capitalists worldwide on {}: {} people with {} money, {} saved to invest and {} from other rich pops, "
+		"{} projects under construction",
+		today, world.people, world.cash, world.savings, world.savings_of_others, world.ongoing_count
 	);
+
+	for (CountryInstance& country : country_instance_manager.get_great_powers()) {
+		const totals_t totals = get_totals(country);
+		const std::optional<factory_project_t> factory = find_best_factory_project(
+			country, ANY_BUDGET, building_type_manager, market_instance, project_sponsor_t::CAPITALISTS
+		);
+		const std::optional<railroad_project_t> railroad =
+			find_best_railroad_project(country, ANY_BUDGET, market_instance, modifier_effect_cache);
+		SPDLOG_INFO(
+			"Capitalists in {}: {} people, {} saved and {} from other rich pops, {} projects, best factory: {}, railroad: {}",
+			country, totals.people, totals.savings, totals.savings_of_others, totals.ongoing_count,
+			factory.has_value() ? memory::fmt::format("{} for {}", *factory->building_type, factory->cost) : "none",
+			railroad.has_value() ? memory::fmt::format("for {}", railroad->cost) : "none"
+		);
+	}
 }
 
 void OpenVic::tick_private_investment(
@@ -372,6 +448,8 @@ void OpenVic::tick_private_investment(
 	}
 
 	if (static_cast<int64_t>((today - Date {}).to_int()) % DAYS_BETWEEN_INVESTMENTS == 0) {
-		log_monthly_summary(country_instance_manager, market_instance, today);
+		log_monthly_summary(
+			country_instance_manager, building_type_manager, market_instance, modifier_effect_cache, today
+		);
 	}
 }
