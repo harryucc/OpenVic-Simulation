@@ -6,7 +6,9 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
+#include <span>
 #include <system_error>
 
 #include <fmt/std.h>
@@ -676,119 +678,161 @@ static constexpr colour_t colour_at(uint8_t const* colour_data, int32_t idx) {
 }
 
 // Constants in the River BMP Palette
-static constexpr uint8_t START_COLOUR = 0;
-static constexpr uint8_t MERGE_COLOUR = 1;
-static constexpr uint8_t RIVER_SIZE_MIN = 2;
-static constexpr uint8_t RIVER_SIZE_MAX = 11;
+static constexpr uint8_t START_COLOUR = 0; // the source of a river
+static constexpr uint8_t MERGE_COLOUR = 1; // the end of a tributary, next to the river it flows into
+static constexpr uint8_t SPLIT_COLOUR = 2; // the start of a branch, next to the river it leaves
+static constexpr uint8_t RIVER_COLOUR_MAX = 11; // colours after SPLIT_COLOUR up to this one are river sizes
 
-static constexpr size_t RIVER_RECURSION_LIMIT = 4096;
+static memory::vector<ivec2_t> simplify_river_points(memory::vector<ivec2_t> const& points) {
+	// Only keep the first point, the last point and corners
+	memory::vector<ivec2_t> simplified_points;
+	for (size_t i = 0; i < points.size(); ++i) {
+		if (i > 0 && i + 1 < points.size()) {
+			const ivec2_t before = points[i] - points[i - 1], after = points[i + 1] - points[i];
+			if (before.x * after.y == before.y * after.x) {
+				continue;
+			}
+		}
+		simplified_points.emplace_back(points[i]);
+	}
+	return simplified_points;
+}
 
-void MapDefinition::_trace_river(BMP& rivers_bmp, ivec2_t start, river_t& river) {
-	enum struct direction_t : uint8_t { START, UP, DOWN, LEFT, RIGHT };
-	using enum direction_t;
-	struct TraceSegment {
-		ivec2_t point;
-		direction_t direction;
+memory::vector<memory::vector<RiverSegment>> OpenVic::trace_rivers(std::span<const uint8_t> pixels, ivec2_t dims) {
+	static constexpr std::array<ivec2_t, 4> NEIGHBOUR_OFFSETS { ivec2_t { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+	static constexpr uint8_t NOT_A_RIVER = std::numeric_limits<uint8_t>::max();
+
+	memory::vector<memory::vector<RiverSegment>> rivers;
+	if (dims.x <= 0 || dims.y <= 0 || pixels.size() < static_cast<size_t>(dims.x) * dims.y) {
+		return rivers;
+	}
+
+	const auto get_pixel_index = [dims](ivec2_t point) -> size_t {
+		return static_cast<size_t>(point.y) * dims.x + point.x;
+	};
+	const auto get_colour = [pixels, dims, &get_pixel_index](ivec2_t point) -> uint8_t {
+		if (point.x < 0 || point.y < 0 || point.x >= dims.x || point.y >= dims.y) {
+			return NOT_A_RIVER;
+		}
+		const uint8_t colour = pixels[get_pixel_index(point)];
+		return colour <= RIVER_COLOUR_MAX ? colour : NOT_A_RIVER;
 	};
 
-	uint8_t const* river_data = rivers_bmp.get_pixel_data().data();
+	// Each pixel is only followed once, so rivers which form a loop come to an end.
+	memory::vector<uint8_t> is_visited(static_cast<size_t>(dims.x) * dims.y);
 
-	memory::stack<TraceSegment> stack;
-	stack.push({ start, START });
+	struct branch_t {
+		ivec2_t previous, start;
+	};
+	memory::stack<branch_t> branches;
 
-	while (!stack.empty()) {
-		TraceSegment segment = stack.top();
-		stack.pop();
+	const auto trace_branch = [&](branch_t branch, memory::vector<RiverSegment>& river) -> void {
+		ivec2_t previous = branch.previous, current = branch.start;
+		uint8_t size = 0; // 0 until a pixel which has a size is reached
+		memory::vector<ivec2_t> points;
+		if (previous != current) {
+			points.emplace_back(previous);
+		}
 
-        // Force heap initialiser elision
-		memory::vector<ivec2_t> points{ segment.point };
-		uint8_t size = river_data[segment.point.x + segment.point.y * rivers_bmp.get_width()] - 1; // determine river size by colour
-		bool river_complete = false;
-		size_t recursion_limit = 0;
+		const auto finish_segment = [&river, &points, &size]() -> void {
+			if (points.size() > 1) {
+				river.emplace_back(std::max<uint8_t>(size, 1), simplify_river_points(points));
+			}
+		};
 
-		size_t limit;
-		for(limit = 0; limit < RIVER_RECURSION_LIMIT; ++limit) {
-			size_t idx = segment.point.x + segment.point.y * rivers_bmp.get_width();
+		while (true) {
+			is_visited[get_pixel_index(current)] = true;
+			const uint8_t colour = get_colour(current);
 
-			ivec2_t merge_point;
-			bool merge_found = false;
+			if (colour > SPLIT_COLOUR && size != colour - 1) {
+				if (size != 0) {
+					// Both segments include this point, so that there's no gap between them
+					points.emplace_back(current);
+					finish_segment();
+					points.clear();
+				}
+				size = colour - 1;
+			}
+			points.emplace_back(current);
 
-			ivec2_t new_segment_point;
-			direction_t new_segment_direction;
-			bool new_segment_found = false;
-
-			struct Neighbour {
-				ivec2_t offset;
-				direction_t old_direction;
-				direction_t new_direction;
-			};
-			alignas(64) static constexpr std::array<Neighbour, 4> neighbours = {{
-				{ {0, -1}, UP, DOWN },  // Down
-				{ {1,  0}, LEFT, RIGHT },  // Right
-				{ {0,  1}, DOWN, UP },  // Up
-				{ {-1, 0}, RIGHT, LEFT },  // Left
-			}};
-
-			for (const auto& neighbour : neighbours) {
-				ivec2_t neighbour_pos = { segment.point.x + neighbour.offset.x, segment.point.y + neighbour.offset.y };
-				if (neighbour_pos.x < 0 || neighbour_pos.y < 0 || neighbour_pos.x >= rivers_bmp.get_width() ||
-					neighbour_pos.y >= rivers_bmp.get_height() || segment.direction == neighbour.old_direction) {
+			// Prefer the neighbour most like this pixel. The others are branches, or the ends of tributaries.
+			ivec2_t next = current, merge = current, already_visited = current;
+			int32_t smallest_difference = std::numeric_limits<int32_t>::max();
+			for (ivec2_t const& offset : NEIGHBOUR_OFFSETS) {
+				const ivec2_t neighbour = current + offset;
+				const uint8_t neighbour_colour = get_colour(neighbour);
+				if (neighbour == previous || neighbour_colour == NOT_A_RIVER || neighbour_colour == START_COLOUR) {
 					continue;
 				}
-
-				uint8_t neighbour_color = river_data[neighbour_pos.x + neighbour_pos.y * rivers_bmp.get_width()];
-				if (neighbour_color == size + 1) {
-					points.emplace_back(neighbour_pos);
-					segment.point = neighbour_pos;
-					segment.direction = neighbour.new_direction;
-					new_segment_found = false;
-					break;
-				} else if (neighbour_color == MERGE_COLOUR) {
-					merge_found = true;
-					merge_point = neighbour_pos;
-				} else if (neighbour_color > 1 && neighbour_color < 12) {
-					new_segment_point = neighbour_pos;
-					new_segment_direction = neighbour.new_direction;
-					new_segment_found = true;
+				if (is_visited[get_pixel_index(neighbour)]) {
+					already_visited = neighbour;
+				} else if (neighbour_colour == MERGE_COLOUR) {
+					merge = neighbour;
+				} else {
+					const int32_t difference = neighbour_colour == SPLIT_COLOUR
+						? RIVER_COLOUR_MAX : std::abs(static_cast<int32_t>(neighbour_colour) - colour);
+					if (difference < smallest_difference) {
+						if (next != current) {
+							branches.push({ current, next });
+						}
+						smallest_difference = difference;
+						next = neighbour;
+					} else {
+						branches.push({ current, neighbour });
+					}
 				}
 			}
 
-			if (merge_found) {
-				points.emplace_back(merge_point);
-				river_complete = true;
+			if (colour == MERGE_COLOUR) {
+				// Connect the tributary to the river it flows into, which may or may not have been followed yet
+				if (next != current) {
+					points.emplace_back(next);
+					while (!branches.empty() && branches.top().previous == current) {
+						branches.pop();
+					}
+				} else if (already_visited != current) {
+					points.emplace_back(already_visited);
+				}
 				break;
-			} else if (new_segment_found) {
-				stack.push({ new_segment_point, new_segment_direction });
-				break;
-			} else if (!new_segment_found) {
-				break; // no neighbours left to check, end segment
 			}
-		}
 
-		if (limit == RIVER_RECURSION_LIMIT) {
-			spdlog::error_s(
-				"River segment starting @ ({}, {}) exceeded limit of {} pixels. Check for a misplaced pixel or circular river.",
-				points.front().x, points.front().y, RIVER_RECURSION_LIMIT
-			);
+			if (next == current) {
+				next = merge;
+			}
+			if (next == current) {
+				if (already_visited != current) {
+					points.emplace_back(already_visited);
+				}
+				break;
+			}
+			previous = current;
+			current = next;
 		}
+		finish_segment();
+	};
 
-		// simplify points to only include first, last, and corners
-		const auto is_corner_point = [](ivec2_t previous, ivec2_t current, ivec2_t next) -> bool {
-			return ((current.x - previous.x) * (next.y - current.y)) != ((current.y - previous.y) * (next.x - current.x)); //slope is fun!
-		};
-		memory::vector<ivec2_t> simplified_points;
-		simplified_points.emplace_back(points.front());
-		if (points.size() != 1) {
-			for (int i = 1; i < points.size() - 1; ++i) {
-				if (is_corner_point(points[i - 1], points[i], points[i + 1])) {
-					simplified_points.emplace_back(points[i]);
+	for (int32_t y = 0; y < dims.y; ++y) {
+		for (int32_t x = 0; x < dims.x; ++x) {
+			const ivec2_t source { x, y };
+			if (get_colour(source) != START_COLOUR) {
+				continue;
+			}
+			memory::vector<RiverSegment> river;
+			branches.push({ source, source });
+			while (!branches.empty()) {
+				const branch_t branch = branches.top();
+				branches.pop();
+				if (!is_visited[get_pixel_index(branch.start)]) {
+					trace_branch(branch, river);
 				}
 			}
-			simplified_points.emplace_back(points.back());
+			if (!river.empty()) {
+				rivers.emplace_back(std::move(river));
+			}
 		}
-
-		river.push_back({ size, std::move(simplified_points) });
 	}
+
+	return rivers;
 }
 
 bool MapDefinition::load_map_images(fs::path const& province_path, fs::path const& terrain_path, fs::path const& rivers_path, bool detailed_errors) {
@@ -970,34 +1014,7 @@ bool MapDefinition::load_map_images(fs::path const& province_path, fs::path cons
 		spdlog::warn_s("Province image is missing {} province colours", missing);
 	}
 
-	/** Generating River Segments
-		1. check pixels up, right, down, and left from last_segment_end for a colour <12
-		2. add first point
-		3. set size of segment based on color value at first point
-		4. loop, adding adjacent points until the colour value changes - no backtracking
-				last_segment_direction:
-				0 -> start, ignore nothing
-				1 -> ignore up
-				2 -> ignore down
-				3 -> ignore left
-				4 -> ignore right
-		5. if the colour value changes to MERGE_COLOUR, add the point & finish the segment
-		6. if there is no further point, finish the segment
-		7. if the colour value changes to a different river size (>1 && <12), add a new stack frame with this segment
-	*/
-
-	uint8_t const* river_data = rivers_bmp.get_pixel_data().data();
-
-	// find every river source and then run the segment algorithm.
-	for (int y = 0; y < rivers_bmp.get_height(); ++y) {
-		for (int x = 0; x < rivers_bmp.get_width(); ++x) {
-			if (river_data[x + y * rivers_bmp.get_width()] == START_COLOUR) { // start of a river
-				river_t river;
-				_trace_river(rivers_bmp, { x, y }, river);
-				rivers.emplace_back(std::move(river));
-			}
-		}
-	}
+	rivers = trace_rivers({ rivers_bmp.get_pixel_data().data(), rivers_bmp.get_pixel_data().size() }, dims);
 
 	SPDLOG_INFO("Generated {} rivers.", rivers.size());
 
