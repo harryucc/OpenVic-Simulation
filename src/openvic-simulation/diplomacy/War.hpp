@@ -91,7 +91,6 @@ namespace OpenVic {
 		memory::vector<std::reference_wrapper<ProvinceInstance>> besieged_provinces;
 
 		War* find_war(unique_id_t war_id);
-		bool are_overlord_and_subject(CountryInstance const& first, CountryInstance const& second) const;
 		// Adds the country to the side of the given participant, with those who have to help it
 		void join_war(War& war, CountryInstance& country, bool as_attacker, bool call_friends);
 		void add_goal(War& war, WarGoal const& goal);
@@ -119,6 +118,12 @@ namespace OpenVic {
 		void add_battle_score(CountryInstance const& winner, CountryInstance const& loser, fixed_point_t points);
 
 		War const* get_war(unique_id_t war_id) const;
+		bool are_overlord_and_subject(CountryInstance const& first, CountryInstance const& second) const;
+		// Whether they are at war with a friend of the other one, so that an alliance would make no sense
+		bool are_enemies_of_friends(CountryInstance const& first, CountryInstance const& second) const;
+		// Whether there is a war of the country's which the ally could still join
+		bool can_call_ally(CountryInstance const& country, CountryInstance const& ally) const;
+		void call_ally(CountryInstance& country, CountryInstance& ally);
 		// Unset if there is no truce
 		std::optional<Date> get_truce_end(CountryInstance const& first, CountryInstance const& second) const;
 

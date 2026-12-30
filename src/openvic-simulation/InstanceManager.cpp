@@ -20,6 +20,7 @@ InstanceManager::InstanceManager(
 	country_ai_manager { *this, game_action_manager },
 	invention_discovery_manager { *this },
 	war_manager { *this, new_definition_manager },
+	diplomacy_manager { *this, new_definition_manager },
 	game_rules_manager { new_game_rules_manager },
 	good_instance_manager {
 		new_definition_manager.get_economy_manager().get_good_definition_manager(),
@@ -257,6 +258,7 @@ void InstanceManager::run_tick_work() {
 		unit_instance_manager.update_leaders(country, today);
 	}
 	war_manager.tick();
+	diplomacy_manager.tick();
 
 	if (today.is_month_start()) {
 		market_instance.record_price_history();
@@ -425,6 +427,7 @@ bool InstanceManager::load_bookmark(Bookmark const& new_bookmark) {
 	OV_ERR_FAIL_COND_V_MSG(!all_has_state, false, "At least one land province has no state");
 
 	war_manager.apply_history();
+	diplomacy_manager.setup_new_game();
 
 	update_modifier_sums();
 	map_instance.initialise_for_new_game(*this);

@@ -120,5 +120,5 @@ TEST_CASE("Changing relations is limited and affects opinions", "[CountryRelatio
 	country.set_opinion_of(target, Sphere);
 	change_relation(-1000);
 	CHECK(country.get_opinion_of(target) == Sphere);
-	CHECK(target.get_sphere_owner_untracked() == &country);
+	CHECK(country.get_sphere_owner_untracked() == &target);
 }
