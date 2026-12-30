@@ -8,6 +8,8 @@
 #include "openvic-simulation/InstanceManager.hpp"
 #include "openvic-simulation/map/State.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
+#include "openvic-simulation/population/FactoryRecruitment.hpp"
+#include "openvic-simulation/population/PopType.hpp"
 
 #include "World.hpp"
 #include <snitch/snitch_macros_check.hpp>
@@ -276,4 +278,59 @@ TEST_CASE("AI countries build and expand factories they can staff and afford", "
 	CHECK(mill.building.get_level() >= building_level_t(2));
 	CHECK(mill.building.get_level() <= building_level_t(4)); // there are only 4000 workers
 	CHECK(world.player.get_cash_stockpile().load() > 0);
+}
+
+namespace {
+	constexpr std::string_view FARMERS = "farmers = { culture = culture religion = faith size = 100000 }";
+	constexpr std::string_view TWO_LEVELS_AND_MINE =
+		"trade_goods = iron state_building = { level = 2 building = steel_mill upgrade = yes }";
+
+	int64_t count_people(FactoryWorld& world, std::string_view type) {
+		int64_t count = 0;
+		for (Pop const& pop : world.province.get_mutable_pops()) {
+			if (type.empty() || pop.get_type().get_identifier() == type) {
+				count += type_safe::get(pop.get_size());
+			}
+		}
+		return count;
+	}
+}
+
+TEST_CASE("Farmers become factory workers when there are free jobs", "[economy][factory][recruitment]") {
+	FactoryWorld world { TWO_LEVELS_AND_MINE, FARMERS };
+	REQUIRE(world.state.get_factories().size() == 1);
+	CHECK(world.player.get_industrial_power_untracked() == 2 * fixed_point_t::_0_20); // nobody works there
+	CHECK(count_potential_factory_workers(world.state, *world.steel_mill.production_type) > 0);
+
+	const auto count_workers = [&world]() -> int64_t {
+		return count_people(world, "craftsmen") + count_people(world, "clerks");
+	};
+	world.trade_and_tick(1000, 1000);
+	for (size_t day = 0; day < 400; ++day) {
+		world.trade_and_tick(1000, 1000);
+		CHECK(count_people(world, "") == 100000);
+		CHECK(count_workers() <= 2000);
+	}
+	// As many as the factory needs, except for the few who became capitalists since the last recruitment
+	CHECK(count_workers() > 1950);
+	CHECK(count_people(world, "clerks") > 0);
+	CHECK(world.get_mill().get_total_employee_count() > 1950);
+	CHECK(count_people(world, "farmers") > 97000);
+	CHECK(world.player.get_industrial_power_untracked() > 2 * State::MAX_INDUSTRIAL_POWER_PER_LEVEL * fixed_point_t(95) / 100);
+}
+
+TEST_CASE("Nobody leaves the farms for factories which are closed or have enough workers", "[economy][factory][recruitment]") {
+	const memory::string pops = memory::fmt::format("{} {}", FARMERS, WORKERS);
+	FactoryWorld world { TWO_LEVELS_AND_MINE, pops };
+	for (size_t day = 0; day < 100; ++day) {
+		world.trade_and_tick(1000, 1000);
+	}
+	CHECK(count_people(world, "farmers") == 100000);
+
+	FactoryWorld closed_world { TWO_LEVELS_AND_MINE, FARMERS };
+	closed_world.get_mill().set_closed(true);
+	for (size_t day = 0; day < 100; ++day) {
+		closed_world.trade_and_tick(1000, 1000);
+	}
+	CHECK(count_people(closed_world, "farmers") == 100000);
 }

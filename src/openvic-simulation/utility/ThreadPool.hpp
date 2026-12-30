@@ -88,7 +88,7 @@ namespace OpenVic {
 			ModifierEffectCache const& modifier_effect_cache,
 			PopsDefines const& pop_defines,
 			ProductionTypeManager const& production_type_manager,
-			forwardable_span<const CountryInstance> country_keys,
+			forwardable_span<CountryInstance> countries,
 			const good_index_t good_count,
 			const strata_index_t strata_count
 		);

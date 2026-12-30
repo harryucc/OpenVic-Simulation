@@ -22,6 +22,7 @@
 #include "openvic-simulation/defines/EconomyDefines.hpp"
 #include "openvic-simulation/defines/MilitaryDefines.hpp"
 #include "openvic-simulation/diplomacy/CountryRelation.hpp"
+#include "openvic-simulation/diplomacy/DiplomacyManager.hpp"
 #include "openvic-simulation/economy/BuildingLevel.hpp"
 #include "openvic-simulation/economy/BuildingType.hpp"
 #include "openvic-simulation/economy/ConstructionProject.hpp"
@@ -511,14 +512,16 @@ CountryRelationManager::OpinionType CountryInstance::get_opinion_of(CountryInsta
 }
 
 void CountryInstance::set_opinion_of(CountryInstance& country, CountryRelationManager::OpinionType opinion) {
-	if (OV_unlikely(country.sphere_owner.get_untracked() != nullptr && opinion == CountryRelationManager::OpinionType::Sphere)) {
-		spdlog::warn_s("Attempting to add '{}' to a sphere when it is already included in a sphere.", country);
+	// This country thinks so much of the other one that it's in its sphere
+	if (OV_unlikely(sphere_owner.get_untracked() != nullptr && sphere_owner.get_untracked() != &country
+		&& opinion == CountryRelationManager::OpinionType::Sphere)) {
+		spdlog::warn_s("Attempting to add '{}' to a sphere when it is already included in a sphere.", *this);
 	}
 	country_relations_manager.set_country_opinion(this, &country, opinion);
 	if (opinion == CountryRelationManager::OpinionType::Sphere) {
-		country.sphere_owner.set(this);
-	} else if (country.sphere_owner.get_untracked() == this) {
-		country.sphere_owner.set(nullptr);
+		sphere_owner.set(&country);
+	} else if (sphere_owner.get_untracked() == &country) {
+		sphere_owner.set(nullptr);
 	}
 }
 
@@ -850,6 +853,12 @@ void CountryInstance::change_prestige(fixed_point_t delta) {
 
 void CountryInstance::change_infamy(fixed_point_t delta) {
 	infamy.set(std::max(fixed_point_t::_0, infamy.get_untracked() + delta));
+}
+
+void CountryInstance::change_diplomatic_points(fixed_point_t delta) {
+	diplomatic_points = std::clamp<fixed_point_t>(
+		diplomatic_points + delta, 0, DiplomacyManager::MAX_DIPLOMATIC_POINTS
+	);
 }
 
 void CountryInstance::change_war_exhaustion(fixed_point_t delta) {
@@ -2623,6 +2632,11 @@ void CountryInstance::report_output(ProductionType const& production_type, const
 	good_data_t& good_data = get_good_data(production_type.output_good);
 	const std::lock_guard<spin_mutex> lock_guard { *good_data.mutex };
 	good_data.production_per_production_type[&production_type] += quantity;
+}
+void CountryInstance::report_net_exports(const good_index_t good_index, const fixed_point_t quantity) {
+	good_data_t& good_data = goods_data.at_index(good_index);
+	const std::lock_guard<spin_mutex> lock_guard { *good_data.mutex };
+	good_data.exported_amount = quantity;
 }
 
 void CountryInstance::request_salaries_and_welfare_and_import_subsidies(Pop& pop) {
