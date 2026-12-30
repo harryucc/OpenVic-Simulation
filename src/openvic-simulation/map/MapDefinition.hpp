@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <string_view>
 
 #include <openvic-dataloader/csv/LineObject.hpp>
@@ -35,6 +36,11 @@ namespace OpenVic {
 		RiverSegment(RiverSegment&&) = default;
 	};
 
+	/* Follows the rivers in an image which uses the palette of rivers.bmp, from each source to the river's end. A river is
+	 * split into segments where its size changes and where it branches, which share their first or last point with the
+	 * segment they continue. Tributaries are separate rivers which end on the river they flow into. */
+	memory::vector<memory::vector<RiverSegment>> trace_rivers(std::span<const uint8_t> pixels, ivec2_t dims);
+
 	/* REQUIREMENTS:
 	 * MAP-4
 	 */
@@ -59,7 +65,6 @@ namespace OpenVic {
 		TerrainTypeManager PROPERTY_REF(terrain_type_manager);
 
 		memory::vector<river_t> SPAN_PROPERTY(rivers); // TODO: calculate provinces affected by crossing
-		void _trace_river(BMP& rivers_bmp, ivec2_t start, river_t& river);
 
 		ivec2_t PROPERTY(dims, { 0, 0 });
 		memory::vector<shape_pixel_t> SPAN_PROPERTY(province_shape_image);
