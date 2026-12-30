@@ -1763,7 +1763,7 @@ void CountryInstance::_update_population() {
 				if (pop_type.leadership_points != 0) {
 					const fixed_point_t leadership_points = pop_type.leadership_points * factor;
 					leadership_points_from_pop_types[&pop_type] = leadership_points;
-					monthly_leadership_points = leadership_points;
+					monthly_leadership_points += leadership_points;
 				}
 			}
 			++pop_type_index;
@@ -2468,8 +2468,6 @@ void CountryInstance::country_tick_after_map(const Date today) {
 	if (today.is_month_start()) {
 		leadership_point_stockpile += monthly_leadership_points;
 	}
-
-	// TODO - auto create and auto assign leaders
 
 	// Apply maximum leadership point stockpile limit
 	const fixed_point_t max_leadership_point_stockpile = military_defines.get_max_leadership_point_stockpile();

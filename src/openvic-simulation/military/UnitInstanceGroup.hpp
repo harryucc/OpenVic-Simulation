@@ -222,6 +222,8 @@ namespace OpenVic {
 		);
 		template<typename T>
 		void generate_leader(CountryInstance& country, T&& leader_base);
+		template<unit_branch_t Branch>
+		void update_leaders(CountryInstance& country, Date today);
 
 		void stop_moving(UnitInstanceGroup& group);
 		// Updates the cost of the next step and the arrival date
@@ -307,5 +309,10 @@ namespace OpenVic {
 			LeaderTrait const* personality = nullptr,
 			LeaderTrait const* background = nullptr
 		);
+		// Puts the leader in charge of the group, or of none with group id 0. The group's previous leader becomes free.
+		// Returns whether anything changed, leaders and groups of other countries or of the wrong branch are ignored.
+		bool assign_leader(CountryInstance const& country, unique_id_t leader_id, unique_id_t group_id);
+		// Creates leaders and gives them to groups without one, if the country wants that to happen by itself
+		void update_leaders(CountryInstance& country, Date today);
 	};
 }
