@@ -765,6 +765,8 @@ namespace OpenVic {
 		void report_input_consumption(ProductionType const& production_type, const good_index_t good_index, const fixed_point_t quantity);
 		void report_input_demand(ProductionType const& production_type, const good_index_t good_index, const fixed_point_t quantity);
 		void report_output(ProductionType const& production_type, const fixed_point_t quantity);
+		// Negative if the country bought more than it sold
+		void report_net_exports(const good_index_t good_index, const fixed_point_t quantity);
 		void request_salaries_and_welfare_and_import_subsidies(Pop& pop);
 		fixed_point_t calculate_minimum_wage_base(PopType const& pop_type);
 		fixed_point_t apply_tariff(const fixed_point_t money_spent_on_imports);

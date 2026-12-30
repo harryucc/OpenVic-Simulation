@@ -2624,6 +2624,11 @@ void CountryInstance::report_output(ProductionType const& production_type, const
 	const std::lock_guard<spin_mutex> lock_guard { *good_data.mutex };
 	good_data.production_per_production_type[&production_type] += quantity;
 }
+void CountryInstance::report_net_exports(const good_index_t good_index, const fixed_point_t quantity) {
+	good_data_t& good_data = goods_data.at_index(good_index);
+	const std::lock_guard<spin_mutex> lock_guard { *good_data.mutex };
+	good_data.exported_amount = quantity;
+}
 
 void CountryInstance::request_salaries_and_welfare_and_import_subsidies(Pop& pop) {
 	PopType const& pop_type = pop.get_type();

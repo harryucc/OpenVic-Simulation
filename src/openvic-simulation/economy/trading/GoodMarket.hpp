@@ -66,9 +66,12 @@ namespace OpenVic {
 
 		//not thread safe
 		static constexpr size_t VECTORS_FOR_EXECUTE_ORDERS = 2;
+		//net_exports_per_country is output: what each country sold minus what it bought, so negative for net importers.
+		//It must be all zeroes when passed in.
 		void execute_orders(
 			TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0,
 			TypedSpan<country_index_t, fixed_point_t> reusable_country_map_1,
+			TypedSpan<country_index_t, fixed_point_t> net_exports_per_country,
 			std::span<
 				memory::vector<fixed_point_t>,
 				VECTORS_FOR_EXECUTE_ORDERS

@@ -176,7 +176,6 @@ void Pop::setup_pop_test_values(TypedSpan<reform_index_t, const Reform> reforms)
 	cash = test_range(20);
 	income = test_range(5);
 	expenses = test_range(5);
-	savings = test_range(15);
 	life_needs_acquired_quantity = test_range();
 	everyday_needs_acquired_quantity = test_range();
 	luxury_needs_acquired_quantity = test_range();
@@ -239,6 +238,24 @@ void Pop::take_people_from(Pop& source, const pop_size_t count) {
 	source.employed = std::min(source.employed, source.size);
 	source.num_promoted -= count;
 	source.total_change -= count;
+}
+
+void Pop::save_for_investment(const fixed_point_t amount) {
+	OV_ERR_FAIL_COND(amount < 0 || amount > cash.get_copy_of_value());
+	cash -= amount;
+	savings += amount;
+}
+
+void Pop::withdraw_savings() {
+	cash += savings;
+	savings = 0;
+}
+
+void Pop::invest_savings(const fixed_point_t amount) {
+	OV_ERR_FAIL_COND(amount < 0 || amount > savings);
+	savings -= amount;
+	investments_expense += amount;
+	expenses += amount;
 }
 
 void Pop::clear_size_changes() {
