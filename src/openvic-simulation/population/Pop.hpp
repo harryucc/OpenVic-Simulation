@@ -141,6 +141,7 @@ namespace OpenVic {
 		fixed_point_t get_unemployment_fraction() const;
 	private:
 		fixed_point_t PROPERTY(income);
+		// Set aside to invest it later, so it isn't spent on needs. Not part of cash.
 		fixed_point_t PROPERTY(savings);
 		moveable_atomic_fixed_point_t PROPERTY(cash);
 		moveable_atomic_fixed_point_t PROPERTY(expenses); //positive value means POP paid for goods. This is displayed * -1 in UI.
@@ -214,6 +215,9 @@ namespace OpenVic {
 		// The source has to be larger than count, so that it doesn't become empty.
 		void take_people_from(Pop& source, pop_size_t count);
 		void clear_size_changes();
+		void save_for_investment(fixed_point_t amount);
+		void withdraw_savings();
+		void invest_savings(fixed_point_t amount);
 		void update_location_based_attributes();
 
 		void update_gamestate(
