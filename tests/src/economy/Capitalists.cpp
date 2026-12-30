@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <optional>
 
+#include "openvic-simulation/core/memory/String.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
 #include "openvic-simulation/economy/BuildingType.hpp"
 #include "openvic-simulation/economy/PrivateInvestment.hpp"
@@ -12,6 +13,7 @@
 
 #include "World.hpp"
 #include <snitch/snitch_macros_check.hpp>
+#include <snitch/snitch_macros_misc.hpp>
 #include <snitch/snitch_macros_test_case.hpp>
 
 using namespace OpenVic;
@@ -135,6 +137,25 @@ TEST_CASE("Any pop which is rich enough can become capitalists, up to a limit", 
 	CHECK(world.get_size("capitalists") == 1010);
 	CHECK(world.get_size("aristocrats") == 1000);
 	CHECK(world.get_population() == 101000);
+}
+
+TEST_CASE("Capitalists can appear in provinces with any number of pops", "[population][capitalists]") {
+	// Pops are stored in blocks, and the first capitalist opens a new block when the last one is full
+	for (size_t pop_count = 1; pop_count <= 80; ++pop_count) {
+		CAPTURE(pop_count);
+		memory::string pops;
+		for (size_t index = 0; index < pop_count; ++index) {
+			pops += "aristocrats = { culture = culture religion = faith size = 1000 } ";
+		}
+		CapitalistWorld world { pops, PLANNED };
+		for (Pop& pop : world.province.get_mutable_pops()) {
+			pop.add_import_subsidies(100000);
+		}
+		world.run_months(1);
+		CHECK(world.province.get_pop_count() == pop_count + 1);
+		CHECK(world.get_size("capitalists") > 0);
+		CHECK(world.get_population() == static_cast<int64_t>(pop_count) * 1000);
+	}
 }
 
 TEST_CASE("Aristocrats need less money than others and money speeds it up", "[population][capitalists]") {
