@@ -70,6 +70,7 @@ void GoodMarket::add_market_sell_order(GoodMarketSellOrder&& market_sell_order) 
 void GoodMarket::execute_orders(
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0,
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_1,
+	TypedSpan<country_index_t, fixed_point_t> net_exports_per_country,
 	std::span<
 		memory::vector<fixed_point_t>,
 		VECTORS_FOR_EXECUTE_ORDERS
@@ -310,6 +311,10 @@ void GoodMarket::execute_orders(
 			//everything was sold
 			for (GoodMarketSellOrder const& market_sell_order : market_sell_orders) {
 				const fixed_point_t quantity_sold = market_sell_order.quantity;
+				const std::optional<country_index_t> country_index_optional = market_sell_order.country_index_optional;
+				if (country_index_optional.has_value()) {
+					net_exports_per_country[country_index_optional.value()] += quantity_sold;
+				}
 				fixed_point_t money_gained;
 				if (quantity_sold == 0) {
 					money_gained = 0;
@@ -373,6 +378,9 @@ void GoodMarket::execute_orders(
 				);
 
 				const fixed_point_t quantity_sold = quantity_sold_domestically + fair_share_of_exports;
+				if (country_index_optional.has_value()) {
+					net_exports_per_country[country_index_optional.value()] += quantity_sold;
+				}
 				fixed_point_t money_gained;
 				if (quantity_sold == 0) {
 					money_gained = 0;
@@ -391,6 +399,10 @@ void GoodMarket::execute_orders(
 					reusable_vectors[0]
 				);
 			}
+		}
+
+		for (country_index_t country_index(0); country_index < actual_bought_per_country.size(); ++country_index) {
+			net_exports_per_country[country_index] -= actual_bought_per_country[country_index];
 		}
 
 		std::fill(reusable_country_map_0.begin(), reusable_country_map_0.end(), 0);
