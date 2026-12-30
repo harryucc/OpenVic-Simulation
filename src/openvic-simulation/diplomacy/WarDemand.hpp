@@ -25,6 +25,7 @@ namespace OpenVic {
 		ALREADY_AT_WAR,
 		ALLIED,
 		OVERLORD_OR_SUBJECT,
-		INVALID_DEMAND
+		INVALID_DEMAND,
+		OUT_OF_REACH // Neither at the border nor across the sea
 	};
 }

@@ -25,7 +25,7 @@ namespace OpenVic::testing {
 	//   |       |         border between 1 and 6.
 	//   5 ----- 6
 	//
-	//   7 - 8 are sea, 7 touches 1. Every province is a state, except that 2 and 3 are one together.
+	//   7 - 8 are sea, 7 touches 1 and 8 touches 4. Every province is a state, except that 2 and 3 are one together.
 	struct WarWorld {
 		GameRulesManager game_rules_manager;
 		GraphicalCultureType graphical_culture { "Generic", graphical_culture_index_t { 0 } };
@@ -190,7 +190,7 @@ namespace OpenVic::testing {
 			));
 			for (auto const& [from, to] : std::initializer_list<std::pair<std::string_view, std::string_view>> {
 				{ "1", "2" }, { "2", "3" }, { "3", "4" }, { "1", "5" }, { "5", "6" }, { "3", "6" }, { "1", "6" },
-				{ "1", "7" }, { "7", "8" }
+				{ "1", "7" }, { "7", "8" }, { "4", "8" }
 			}) {
 				REQUIRE(map.add_standard_adjacency(get_province_definition(from), get_province_definition(to)));
 			}
