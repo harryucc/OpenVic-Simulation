@@ -501,6 +501,58 @@ bool GameActionManager::VariantVisitor::operator() (add_war_goal_argument_t cons
 	);
 }
 
+// The last country is the rival of actions which need one, and the same as the first for all others
+bool GameActionManager::VariantVisitor::operator() (diplomatic_action_argument_t const& argument) const {
+	const auto [country_index, target_index, action, rival_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().act(
+		action, countries.get_country_instance_by_index(country_index),
+		countries.get_country_instance_by_index(target_index),
+		needs_rival(action) ? &countries.get_country_instance_by_index(rival_index) : nullptr
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (set_influence_priority_argument_t const& argument) const {
+	const auto [country_index, target_index, priority] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().set_influence_priority(
+		countries.get_country_instance_by_index(country_index), countries.get_country_instance_by_index(target_index), priority
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (propose_deal_argument_t const& argument) const {
+	const auto [country_index, target_index, deal] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().propose_deal(
+		countries.get_country_instance_by_index(country_index), countries.get_country_instance_by_index(target_index), deal
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (repay_loans_argument_t const& argument) const {
+	const auto [borrower_index, lender_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().repay_loans(
+		countries.get_country_instance_by_index(borrower_index), countries.get_country_instance_by_index(lender_index)
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (start_justification_argument_t const& argument) const {
+	const auto [country_index, target_index, demand, province_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().start_justification(
+		countries.get_country_instance_by_index(country_index), countries.get_country_instance_by_index(target_index),
+		demand, get_demanded_state(instance_manager, demand, province_index)
+	);
+}
+
+bool GameActionManager::VariantVisitor::operator() (cancel_justification_argument_t const& argument) const {
+	const auto [country_index, target_index] = argument;
+	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
+	return instance_manager.get_diplomacy_manager().cancel_justification(
+		countries.get_country_instance_by_index(country_index), countries.get_country_instance_by_index(target_index)
+	);
+}
+
 bool GameActionManager::VariantVisitor::operator() (offer_peace_argument_t const& argument) const {
 	const auto [country_index, war_id, receiver_index, terms] = argument;
 	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();

@@ -579,6 +579,7 @@ namespace OpenVic {
 		void change_prestige(fixed_point_t delta);
 		// Infamy can't go below 0
 		void change_infamy(fixed_point_t delta);
+		void change_diplomatic_points(fixed_point_t delta);
 
 		// Adds delta to the current war exhaustion value and clamps it to the range [0, war_exhaustion_max].
 		void change_war_exhaustion(fixed_point_t delta);

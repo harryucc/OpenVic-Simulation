@@ -12,6 +12,7 @@
 #include "openvic-simulation/core/Compare.hpp"
 #include "openvic-simulation/core/Hash.hpp"
 #include "openvic-simulation/core/object/Date.hpp"
+#include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/types/OrderedContainers.hpp"
 
 namespace OpenVic {
@@ -101,136 +102,7 @@ namespace std {
 namespace OpenVic {
 	struct CountryRelationManager {
 		using relation_value_type = int16_t;
-		class influence_value_type {
-			static constexpr uint16_t MAX_VALUE = 100; // TODO: implement defines.diplomacy.MAX_INFLUENCE
-			uint16_t value = 0U;
-
-		public:
-			constexpr influence_value_type() {};
-			constexpr influence_value_type(uint16_t value) : value(std::min(value, MAX_VALUE)) {}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator+(influence_value_type const& lhs, T const& rhs) {
-				return std::min<uint16_t>(lhs.value + rhs, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator+(T const& lhs, influence_value_type const& rhs) {
-				return std::min<uint16_t>(lhs + rhs.value, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator-(influence_value_type const& lhs, T const& rhs) {
-				return std::min<uint16_t>(lhs.value - rhs, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator-(T const& lhs, influence_value_type const& rhs) {
-				return std::min<uint16_t>(lhs - rhs.value, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator*(influence_value_type const& lhs, T const& rhs) {
-				return std::min<uint16_t>(lhs.value * rhs, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator*(T const& lhs, influence_value_type const& rhs) {
-				return std::min<uint16_t>(lhs * rhs.value, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator/(influence_value_type const& lhs, T const& rhs) {
-				return std::min<uint16_t>(lhs.value / rhs, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator/(T const& lhs, influence_value_type const& rhs) {
-				return std::min<uint16_t>(lhs / rhs.value, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator%(influence_value_type const& lhs, T const& rhs) {
-				return std::min<uint16_t>(lhs.value % rhs, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type operator%(T const& lhs, influence_value_type const& rhs) {
-				return std::min<uint16_t>(lhs % rhs.value, MAX_VALUE);
-			}
-
-			template<typename T>
-			friend inline constexpr bool operator==(influence_value_type const& lhs, T const& rhs) {
-				return lhs.value == rhs;
-			}
-			template<typename T>
-			friend inline constexpr auto operator<=>(influence_value_type const& lhs, T const& rhs) {
-				return lhs.value <=> rhs;
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type& operator+=(influence_value_type& lhs, T const& rhs) {
-				lhs.value = std::min<uint16_t>(lhs.value + rhs, MAX_VALUE);
-				return lhs;
-			}
-
-			friend inline constexpr influence_value_type& operator+=( //
-				influence_value_type& lhs, influence_value_type const& rhs
-			) {
-				return lhs += rhs.value;
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type& operator-=(influence_value_type& lhs, T const& rhs) {
-				lhs.value = std::min<uint16_t>(lhs.value - rhs, MAX_VALUE);
-				return lhs;
-			}
-
-			friend inline constexpr influence_value_type& operator-=( //
-				influence_value_type& lhs, influence_value_type const& rhs
-			) {
-				return lhs -= rhs.value;
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type& operator*=(influence_value_type& lhs, T const& rhs) {
-				lhs.value = std::min<uint16_t>(lhs.value * rhs, MAX_VALUE);
-				return lhs;
-			}
-
-			friend inline constexpr influence_value_type& operator*=( //
-				influence_value_type& lhs, influence_value_type const& rhs
-			) {
-				return lhs *= rhs.value;
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type& operator/=(influence_value_type& lhs, T const& rhs) {
-				lhs.value = std::min<uint16_t>(lhs.value / rhs, MAX_VALUE);
-				return lhs;
-			}
-
-			friend inline constexpr influence_value_type& operator/=( //
-				influence_value_type& lhs, influence_value_type const& rhs
-			) {
-				return lhs /= rhs.value;
-			}
-
-			template<typename T>
-			friend inline constexpr influence_value_type& operator%=(influence_value_type& lhs, T const& rhs) {
-				lhs.value = std::min<uint16_t>(lhs.value % rhs, MAX_VALUE);
-				return lhs;
-			}
-
-			friend inline constexpr influence_value_type&
-			operator%=(influence_value_type& lhs, influence_value_type const& rhs) {
-				return lhs %= rhs.value;
-			}
-
-			explicit constexpr operator decltype(value)() const {
-				return value;
-			}
-		};
+		using influence_value_type = fixed_point_t;
 
 		enum class OpinionType : int8_t {
 			Hostile = -2, //
