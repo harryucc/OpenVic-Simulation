@@ -265,3 +265,43 @@ TEST_CASE("An ally makes a separate peace", "[war]") {
 	CHECK(one.is_at_war_with(two));
 	CHECK(world.get_controller(5) == 3);
 }
+
+TEST_CASE("States can only be claimed at the border or across the sea", "[war]") {
+	PeaceWorld world;
+	CountryInstance& one = world.get_country(1);
+	CountryInstance& two = world.get_country(2);
+	CountryInstance& three = world.get_country(3);
+	const auto get_obstacle = [&world](
+		CountryInstance& country, CountryInstance& target, uint32_t province
+	) -> war_obstacle_t {
+		return world.wars.get_war_obstacle(country, target, TAKE_STATE, world.get_state(province));
+	};
+
+	// 3 touches 6, and 1 touches both 5 and 6
+	CHECK(get_obstacle(one, three, 5) == war_obstacle_t::NONE);
+	CHECK(get_obstacle(one, three, 6) == war_obstacle_t::NONE);
+	CHECK(get_obstacle(three, one, 1) == war_obstacle_t::NONE);
+	// The state of 2 and 3 only needs one province at the border
+	CHECK(get_obstacle(three, one, 2) == war_obstacle_t::NONE);
+	CHECK(get_obstacle(two, one, 3) == war_obstacle_t::NONE);
+	// Country 2 only touches 3, but both it and 1 have a coast
+	CHECK(get_obstacle(two, one, 1) == war_obstacle_t::NONE);
+	CHECK(get_obstacle(two, three, 5) == war_obstacle_t::OUT_OF_REACH);
+	// Country 3 has none
+	CHECK(world.wars.get_war_obstacle(three, two, ANNEX, nullptr) == war_obstacle_t::OUT_OF_REACH);
+	CHECK(world.wars.get_war_obstacle(three, two, HUMILIATE, nullptr) == war_obstacle_t::NONE);
+
+	world.declare(2, 3, TAKE_STATE, 5);
+	CHECK(world.wars.get_wars().empty());
+
+	// The same goes for goals which are added later
+	world.declare(2, 3, HUMILIATE);
+	REQUIRE(world.wars.get_wars().size() == 1);
+	const unique_id_t war = world.wars.get_wars().front().get_id();
+	world.order<add_war_goal_argument_t>(two.index, war, three.index, TAKE_STATE, world.get_province(5).index);
+	CHECK(world.wars.get_wars().front().get_goals().size() == 1);
+	// Once it reaches the border, the state can be claimed
+	REQUIRE(world.get_province(1).set_owner(&two));
+	world.order<add_war_goal_argument_t>(two.index, war, three.index, TAKE_STATE, world.get_province(5).index);
+	CHECK(world.wars.get_wars().front().get_goals().size() == 2);
+}

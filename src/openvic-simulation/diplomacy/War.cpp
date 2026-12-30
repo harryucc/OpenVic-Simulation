@@ -233,6 +233,53 @@ war_obstacle_t WarManager::get_demand_obstacle(
 	}
 }
 
+bool WarManager::is_in_reach(
+	CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
+) const {
+	const auto is_coastal = [](ProvinceInstance const* province) -> bool {
+		return province->province_definition.is_coastal();
+	};
+	const bool has_coast =
+		std::any_of(country.get_owned_provinces().begin(), country.get_owned_provinces().end(), is_coastal);
+
+	const auto is_province_in_reach = [this, &country, has_coast](ProvinceInstance const& province) -> bool {
+		if (has_coast && province.province_definition.is_coastal()) {
+			return true;
+		}
+		return std::any_of(
+			province.province_definition.get_adjacencies().begin(), province.province_definition.get_adjacencies().end(),
+			[this, &country](ProvinceDefinition::adjacency_t const& adjacency) -> bool {
+				return instance_manager.get_map_instance().get_province_instance_by_definition(
+					adjacency.get_to()
+				).get_owner() == &country;
+			}
+		);
+	};
+
+	switch (demand) {
+	case TAKE_STATE:
+		return state != nullptr
+			&& std::any_of(state->get_provinces().begin(), state->get_provinces().end(), is_province_in_reach);
+	case ANNEX:
+		return std::any_of(
+			target.get_owned_provinces().begin(), target.get_owned_provinces().end(),
+			[&is_province_in_reach](ProvinceInstance const* province) -> bool { return is_province_in_reach(*province); }
+		);
+	default:
+		return true;
+	}
+}
+
+war_obstacle_t WarManager::get_goal_obstacle(
+	CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
+) const {
+	const war_obstacle_t obstacle = get_demand_obstacle(country, target, demand, state);
+	if (obstacle != war_obstacle_t::NONE) {
+		return obstacle;
+	}
+	return is_in_reach(country, target, demand, state) ? war_obstacle_t::NONE : war_obstacle_t::OUT_OF_REACH;
+}
+
 war_obstacle_t WarManager::get_war_obstacle(
 	CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
 ) const {
@@ -251,7 +298,7 @@ war_obstacle_t WarManager::get_war_obstacle(
 	if (are_overlord_and_subject(country, target)) {
 		return OVERLORD_OR_SUBJECT;
 	}
-	return get_demand_obstacle(country, target, demand, state);
+	return get_goal_obstacle(country, target, demand, state);
 }
 
 fixed_point_t WarManager::get_peace_cost(war_demand_t demand) const {
@@ -386,7 +433,7 @@ bool WarManager::add_war_goal(
 ) {
 	War* const war = find_war(war_id);
 	if (war == nullptr || !war->is_leader(country) || !contains(war->get_enemies_of(country), target)
-		|| get_demand_obstacle(country, target, demand, state) != war_obstacle_t::NONE) {
+		|| get_goal_obstacle(country, target, demand, state) != war_obstacle_t::NONE) {
 		return false;
 	}
 	const State* const goal_state = demand == TAKE_STATE ? state : nullptr;

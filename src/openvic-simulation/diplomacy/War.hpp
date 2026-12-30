@@ -125,6 +125,15 @@ namespace OpenVic {
 		war_obstacle_t get_demand_obstacle(
 			CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
 		) const;
+		// Land can only be claimed next to the country's own, or on the coast if the country has one too. This is only asked
+		// when a goal is added, as countries keep their goals if they lose that land during the war.
+		bool is_in_reach(
+			CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
+		) const;
+		// Whether the country could add this to its war goals
+		war_obstacle_t get_goal_obstacle(
+			CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
+		) const;
 		war_obstacle_t get_war_obstacle(
 			CountryInstance const& country, CountryInstance const& target, war_demand_t demand, State const* state
 		) const;
