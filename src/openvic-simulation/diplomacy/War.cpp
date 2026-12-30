@@ -143,6 +143,40 @@ bool WarManager::are_overlord_and_subject(CountryInstance const& first, CountryI
 	});
 }
 
+bool WarManager::are_enemies_of_friends(CountryInstance const& first, CountryInstance const& second) const {
+	const auto is_friend_at_war = [this](CountryInstance const& country, CountryInstance const& other) -> bool {
+		return std::any_of(
+			other.get_war_enemies().begin(), other.get_war_enemies().end(), [&](CountryInstance const& enemy) -> bool {
+				return country.has_alliance_with(enemy) || country.is_war_ally_of(enemy)
+					|| are_overlord_and_subject(country, enemy);
+			}
+		);
+	};
+	return is_friend_at_war(first, second) || is_friend_at_war(second, first);
+}
+
+bool WarManager::can_call_ally(CountryInstance const& country, CountryInstance const& ally) const {
+	return std::any_of(wars.begin(), wars.end(), [&](War const& war) -> bool {
+		if (!war.is_participant(country) || war.is_participant(ally)) {
+			return false;
+		}
+		War::participants_t const& enemies = war.get_enemies_of(country);
+		return std::none_of(enemies.begin(), enemies.end(), [&](CountryInstance const& enemy) -> bool {
+			return ally.has_alliance_with(enemy) || ally.is_war_ally_of(enemy) || are_overlord_and_subject(ally, enemy);
+		});
+	});
+}
+
+void WarManager::call_ally(CountryInstance& country, CountryInstance& ally) {
+	for (War& war : wars) {
+		if (war.is_participant(country)) {
+			join_war(war, ally, war.is_attacker(country), false);
+		}
+	}
+	update_relationships();
+	update_scores();
+}
+
 void WarManager::apply_history() {
 	CountryInstanceManager& countries = instance_manager.get_country_instance_manager();
 	DiplomaticHistoryManager const& history =
@@ -325,14 +359,15 @@ fixed_point_t WarManager::get_infamy_cost(
 			[&country](CountryInstance const* core) -> bool { return core == &country; }
 		);
 	};
+	const bool is_justified = instance_manager.get_diplomacy_manager().is_justified(country, target, demand, state);
 	switch (demand) {
 	case HUMILIATE:
-		return diplomacy_defines.get_infamy_prestige()
+		return (is_justified ? fixed_point_t::_0 : diplomacy_defines.get_infamy_prestige())
 			+ (breaks_truce ? diplomacy_defines.get_breaktruce_infamy_prestige() : fixed_point_t::_0);
 	case TAKE_STATE: {
 		const bool is_own = state != nullptr
 			&& std::all_of(state->get_provinces().begin(), state->get_provinces().end(), is_core);
-		return (is_own ? fixed_point_t::_0 : diplomacy_defines.get_infamy_demand_state())
+		return (is_own || is_justified ? fixed_point_t::_0 : diplomacy_defines.get_infamy_demand_state())
 			+ (breaks_truce ? diplomacy_defines.get_breaktruce_infamy_demand_state() : fixed_point_t::_0);
 	}
 	case ANNEX: {
@@ -340,7 +375,7 @@ fixed_point_t WarManager::get_infamy_cost(
 			target.get_owned_provinces().begin(), target.get_owned_provinces().end(),
 			[&is_core](ProvinceInstance const* province) -> bool { return is_core(*province); }
 		);
-		return (is_own ? fixed_point_t::_0 : diplomacy_defines.get_infamy_annex())
+		return (is_own || is_justified ? fixed_point_t::_0 : diplomacy_defines.get_infamy_annex())
 			+ (breaks_truce ? diplomacy_defines.get_breaktruce_infamy_annex() : fixed_point_t::_0);
 	}
 	default:
